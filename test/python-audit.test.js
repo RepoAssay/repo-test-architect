@@ -2130,6 +2130,49 @@ describe("Python application source scope (#361)", () => {
     assert.equal(scopeOf(audit, "billing/tax.py"), "excluded");
   });
 
+  it("credits imports and Django routes across an application's packages", (t) => {
+    const audit = auditPythonRepo(writeApp(t, {
+      "manage.py": "import os\nos.environ.setdefault('DJANGO_SETTINGS_MODULE', 'shop.settings')\n",
+      "shop/settings.py": "ROOT_URLCONF = \"shop.urls\"\n",
+      "shop/urls.py": "from django.urls import path\nfrom billing.views import pay\n\nurlpatterns = [path(\"pay/\", pay)]\n",
+      "billing/views.py": "from django.http import HttpResponse\n\ndef pay(request):\n    if request.method == 'POST':\n        return HttpResponse('ok')\n    return HttpResponse('no')\n",
+      "billing/invoice.py": "from shop.pricing import total\n\ndef invoice(items):\n    return {'total': total(items)}\n",
+      "billing/tests/test_routes.py": "from django.test import TestCase\n\nclass PayTests(TestCase):\n    def test_pay(self):\n        response = self.client.get('/pay/')\n        assert response.status_code == 200\n",
+      "billing/tests/test_invoice.py": "from billing.invoice import invoice\n\ndef test_invoice():\n    assert invoice([2])['total'] == 2\n"
+    }));
+
+    const evidenceKinds = (targetPath) => (audit.coveredButRisky.find((target) => target.path === targetPath)?.existingTestEvidence ?? []).map((evidence) => evidence.kind);
+    assert.ok(evidenceKinds("shop/pricing.py").includes("bounded-dependency"), "an import from a sibling package is evidence");
+    assert.ok(evidenceKinds("billing/views.py").includes("python-test-client-route"), "a route wired in a sibling package's URLconf is evidence");
+  });
+
+  for (const [label, files] of [
+    ["setup.py", { "uv.lock": "", "setup.py": "from setuptools import setup\nsetup(name='shop')\n" }],
+    ["setup.cfg", { "manage.py": "import os\n", "setup.cfg": "[metadata]\nname = shop\n" }],
+    ["[tool.uv] package = true", { "uv.lock": "", "pyproject.toml": "[project]\nname = \"shop\"\nversion = \"0.0.0\"\ndependencies = [\"pytest\"]\n\n[tool.uv]\npackage = true\n" }]
+  ]) {
+    it(`treats a project with ${label} as buildable and keeps the name-matched package`, (t) => {
+      const audit = auditPythonRepo(writeApp(t, files));
+
+      assert.equal(scopeOf(audit, "billing/tax.py"), "excluded");
+    });
+  }
+
+  it("owns an application's utilities but not its test, sample or vendored packages", (t) => {
+    const extra = {};
+    for (const name of ["utils", "vendor", "test_utils", "sandbox", "testproject", "fixtures"]) {
+      extra[`${name}/__init__.py`] = "";
+      extra[`${name}/helpers.py`] = "def pick(value):\n    if value:\n        return value\n    return None\n";
+    }
+    const audit = auditPythonRepo(writeApp(t, { "uv.lock": "", ...extra }));
+
+    assert.equal(scopeOf(audit, "utils/helpers.py"), "untested");
+    for (const name of ["vendor", "test_utils", "sandbox", "testproject"]) {
+      assert.equal(scopeOf(audit, `${name}/helpers.py`), "excluded", name);
+    }
+    assert.notEqual(scopeOf(audit, "fixtures/helpers.py"), "untested");
+  });
+
   it("still leaves a nested Python project inside an owned package to its own audit", (t) => {
     const audit = auditPythonRepo(writeApp(t, {
       "uv.lock": "",

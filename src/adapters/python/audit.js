@@ -20,6 +20,14 @@ const EMPTY_PYTEST_DISCOVERY = Object.freeze({
   djangoSettingsDeclared: false,
   blockers: []
 });
+// An application owns its first-party utilities, but not the test, sample, vendored or tooling
+// packages that sit beside them (#361).
+const APPLICATION_IGNORED_TOP_LEVEL_PACKAGES = new Set([
+  "_vendor", "bench", "benchmark", "benchmarks", "bin", "build", "ci", "demo", "deploy", "dist", "doc", "docs", "docs_src",
+  "e2e", "example", "example_project", "examples", "fixtures", "htmlcov", "infra", "integration_tests", "loadtest", "notebooks",
+  "perf", "sample", "samples", "sandbox", "script", "scripts", "test", "test_utils", "testproject", "tests", "testutils",
+  "third_party", "tool", "tools", "vendor"
+]);
 const IGNORED_TOP_LEVEL_PACKAGES = new Set([
   "benchmark", "benchmarks", "build", "ci", "dist", "doc", "docs", "docs_src", "example", "examples",
   "htmlcov", "script", "scripts", "test", "tests", "tool", "tools", "util", "utils"
@@ -785,12 +793,17 @@ function detectOwnedSourceLayout(files) {
     const packageName = projectName.replaceAll("-", "_");
     if (paths.includes(`${packageName}/__init__.py`)) {
       // The named package is what a buildable project distributes. An application owns every
-      // top-level package it runs, not only the one that shares its name (#361): a pyproject.toml
-      // without [build-system] that is a Django project (manage.py) or a uv virtual project (uv.lock).
-      const isApplication = !hasStaticConfigSection(pyproject, "build-system") &&
-        (paths.includes("manage.py") || paths.includes("uv.lock"));
-      if (isApplication && uniquePackages.length > 1) {
-        return { entries: uniquePackages.map((name) => ({ prefix: `${name}/`, importRoot: "" })) };
+      // top-level package it runs, not only the one that shares its name (#361).
+      if (isPythonApplication(pyproject, paths)) {
+        const applicationPackages = [...new Set(paths
+          .filter((currentPath) => /^[^/]+\/__init__\.py$/.test(currentPath))
+          .map((currentPath) => currentPath.split("/", 1)[0])
+          .filter((name) => !APPLICATION_IGNORED_TOP_LEVEL_PACKAGES.has(name)))].sort();
+        if (applicationPackages.length > 1) {
+          // One owner group: the packages share an import root, so imports, URLconfs and app wiring
+          // between them are evidence like imports inside one package.
+          return { entries: applicationPackages.map((name) => ({ prefix: `${name}/`, importRoot: "", ownerGroup: "application" })) };
+        }
       }
       return { entries: [{ prefix: `${packageName}/`, importRoot: "" }] };
     }
@@ -801,6 +814,18 @@ function detectOwnedSourceLayout(files) {
       ? [{ prefix: `${uniquePackages[0]}/`, importRoot: "" }]
       : [{ prefix: "", importRoot: "" }]
   };
+}
+
+/**
+ * A Django project (manage.py) or uv virtual project (uv.lock) that cannot be built as a
+ * distribution: no [build-system], no setuptools setup.py or setup.cfg (pip and uv fall back to the
+ * legacy setuptools backend for those), and no `[tool.uv] package = true`.
+ */
+function isPythonApplication(pyproject, paths) {
+  if (hasStaticConfigSection(pyproject, "build-system") || /^\s*build-system\s*\./m.test(pyproject)) return false;
+  if (paths.includes("setup.py") || paths.includes("setup.cfg")) return false;
+  if (/^\s*true\s*$/i.test(extractStaticSectionSetting(pyproject, ["tool.uv"], "package") ?? "")) return false;
+  return paths.includes("manage.py") || paths.includes("uv.lock");
 }
 
 function detectDeclaredPackageEntries(files, paths) {
@@ -1991,7 +2016,8 @@ function pythonSourceLayoutOwner(currentPath, sourceLayout) {
 }
 
 function pythonSourceLayoutOwnerKey(owner) {
-  return owner ? `${owner.importRoot}\0${owner.prefix}` : undefined;
+  if (!owner) return undefined;
+  return owner.ownerGroup ? `${owner.importRoot}\0group:${owner.ownerGroup}` : `${owner.importRoot}\0${owner.prefix}`;
 }
 
 function countSourceBasenames(sourceFiles) {
