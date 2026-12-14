@@ -776,18 +776,26 @@ function detectOwnedSourceLayout(files) {
 
   const pyproject = files.find((file) => normalizePath(file.path) === "pyproject.toml")?.content;
   const projectName = pyproject ? parseDeclaredProjectName(pyproject) : undefined;
-  if (projectName) {
-    const packageName = projectName.replaceAll("-", "_");
-    if (paths.includes(`${packageName}/__init__.py`)) {
-      return { entries: [{ prefix: `${packageName}/`, importRoot: "" }] };
-    }
-  }
-
   const topLevelPackages = paths
     .filter((currentPath) => /^[^/]+\/__init__\.py$/.test(currentPath))
     .map((currentPath) => currentPath.split("/", 1)[0])
     .filter((name) => !IGNORED_TOP_LEVEL_PACKAGES.has(name));
   const uniquePackages = [...new Set(topLevelPackages)].sort();
+  if (projectName) {
+    const packageName = projectName.replaceAll("-", "_");
+    if (paths.includes(`${packageName}/__init__.py`)) {
+      // The named package is what a buildable project distributes. An application owns every
+      // top-level package it runs, not only the one that shares its name (#361): a pyproject.toml
+      // without [build-system] that is a Django project (manage.py) or a uv virtual project (uv.lock).
+      const isApplication = !hasStaticConfigSection(pyproject, "build-system") &&
+        (paths.includes("manage.py") || paths.includes("uv.lock"));
+      if (isApplication && uniquePackages.length > 1) {
+        return { entries: uniquePackages.map((name) => ({ prefix: `${name}/`, importRoot: "" })) };
+      }
+      return { entries: [{ prefix: `${packageName}/`, importRoot: "" }] };
+    }
+  }
+
   return {
     entries: uniquePackages.length === 1
       ? [{ prefix: `${uniquePackages[0]}/`, importRoot: "" }]
