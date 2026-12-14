@@ -2380,3 +2380,37 @@ ${BRANCHING}`
     }
   });
 });
+
+describe("inherited pytest configuration without tests (#365)", () => {
+  function auditBelowRepositoryPytest(t, files) {
+    const repositoryRoot = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-inherited-no-tests-"));
+    t.after(() => fs.rmSync(repositoryRoot, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(repositoryRoot, "pytest.ini"), "[pytest]\naddopts = -q\n");
+    const root = path.join(repositoryRoot, "rust", "parser");
+    const base = {
+      "pyproject.toml": "[build-system]\nrequires = [\"maturin>=1.7,<2.0\"]\nbuild-backend = \"maturin\"\n\n[project]\nname = \"parser_rs\"\n",
+      "scripts/cov-wrapper.py": "import sys\n\ndef main(args):\n    if not args:\n        return 1\n    return 0\n"
+    };
+    for (const [name, content] of Object.entries({ ...base, ...files })) {
+      fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+      fs.writeFileSync(path.join(root, name), content);
+    }
+    return auditPythonRepo(root, { repositoryRoot });
+  }
+
+  it("does not select pytest for a project with no test files", (t) => {
+    const audit = auditBelowRepositoryPytest(t, {});
+
+    assert.ok(!audit.profile.testFrameworks.includes("pytest"));
+    assert.equal(audit.profile.testCommand, undefined);
+  });
+
+  it("still selects pytest when the inherited configuration collects a test", (t) => {
+    const audit = auditBelowRepositoryPytest(t, {
+      "tests/test_wrapper.py": "def test_wrapper():\n    assert True\n"
+    });
+
+    assert.ok(audit.profile.testFrameworks.includes("pytest"));
+    assert.equal(audit.profile.testCommand, "pytest");
+  });
+});

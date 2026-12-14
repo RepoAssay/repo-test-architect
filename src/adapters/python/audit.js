@@ -396,7 +396,9 @@ function buildProfile(root, files, pytestDiscovery) {
   const configText = files
     .filter((file) => [".coveragerc", ".pytest.ini", ".pytest.toml", "noxfile.py", "pyproject.toml", "pytest.ini", "pytest.toml", "requirements.txt", "setup.cfg", "setup.py", "tox.ini"].includes(normalizePath(file.path)))
     .map((file) => file.content)
-    .concat(pytestDiscovery.inherited ? [pytestDiscovery.configContent] : [])
+    // An ancestor pytest configuration is evidence for this project only when it would collect a
+    // test here; a Rust crate or tooling directory below a repository-wide pytest.ini has none (#365).
+    .concat(pytestDiscovery.inherited && paths.some((currentPath) => isTestFile(currentPath, pytestDiscovery)) ? [pytestDiscovery.configContent] : [])
     .join("\n");
   const testFrameworks = detectTestFrameworks(paths, configText, files, pytestDiscovery);
   const commandSelection = pytestDiscovery.blockers.length === 0
