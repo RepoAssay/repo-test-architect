@@ -1061,3 +1061,11 @@ Decision (2026-11-18): prepare `1.5.0` as a compatible minor release under npm `
 Rationale: #344, #345, #346, #347, #351 and #353 fix the eight adapter issues (#329, #330, #331, #336, #337, #341, #349, #350) and the regression found while pinning; #348 and #352 add repository-scan corpus measurement and pin three product monorepos. Audit results change on affected repositories, the `validation-corpus/v1` schema gains two optional fields, and new diagnostic codes and a `test-support` skipped kind appear; no field is removed or renamed, so a minor release with compatibility notes is appropriate.
 
 Scope: no CLI command, MCP tool name, input, or artifact field is removed or renamed. The exact-commit release checklist and three-OS release matrix remain mandatory.
+
+### 2026-12-14: Django projects run by pytest-django get the pytest command
+
+Decision: the Python adapter selects Django's `manage.py test` only when the project shows no pytest-django evidence. A `DJANGO_SETTINGS_MODULE` setting in the selected pytest configuration section (`pytest.ini`, `[tool.pytest.ini_options]`, `[tool:pytest]` and the other recognised sections, local or inherited) or an uncommented `pytest-django` dependency in the project's own `pyproject.toml`, `requirements.txt`, `setup.cfg` or `setup.py` (not a nox session, a tox environment or an inherited ancestor file) makes the pytest command win (`pytest`, `uv run pytest`, `poetry run pytest`, `hatch test`), whether the tests are Django `TestCase` classes or pytest functions (#360).
+
+Rationale: on PostHog (#325) the adapter chose `uv run python manage.py test` at high confidence because test modules import `django.test` and `manage.py` exists, while the repository runs `pytest` with pytest-django configured in `pytest.ini`. Django's runner would skip the pytest-style tests, the 103 `conftest.py` files and the `pytest.ini` options. pytest-django runs Django test cases too, so its evidence decides the runner; a Django project with plain pytest and no pytest-django keeps `manage.py test`, because pytest alone cannot configure Django settings.
+
+Revisit when: a repository configures pytest-django only through `--ds` in `addopts` or an environment variable outside the scanned configuration, or declares pytest-django while a `TEST_RUNNER` setting routes `manage.py test` through pytest.
