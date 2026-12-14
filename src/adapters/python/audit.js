@@ -679,6 +679,17 @@ function classifySourceFile(file) {
   const content = file.content;
   const lowerPath = currentPath.toLowerCase();
 
+  if (isDatabaseMigration(currentPath, content)) {
+    return skipped(
+      "migration",
+      ["database-migration"],
+      1,
+      3,
+      "Database migration; generated or one-shot schema and data changes are not unit tested file by file.",
+      "Verify through migration tests, a migration check in CI, or the deployment pipeline."
+    );
+  }
+
   if (isHttpRoute(lowerPath, content)) {
     const frameworkSignal = isDjangoView(lowerPath, content)
       ? "django-view"
@@ -745,6 +756,30 @@ function classifySourceFile(file) {
 
 function recommended(kind, signals, risk, testability, testLevel, riskReductionScore, maintenanceCost, reasons) {
   return { kind, signals, risk, testability, testLevel, riskReductionScore, maintenanceCost, reasons };
+}
+
+/**
+ * Database migrations (#363), read from code with comments and strings masked, so a migration
+ * template held in a string (Django's own MigrationWriter) is not one:
+ * - inside a `migrations/` package, a module-level `class Migration(...)` (Django, any bases) or a
+ *   module-level `operations` assignment (infi.clickhouse_orm, as PostHog's ClickHouse migrations do,
+ *   as a list, a conditional tuple or an annotated list), and an Alembic `env.py` that uses
+ *   `alembic.context`;
+ * - below a `versions/` directory (Alembic, including recursive version locations), a module-level
+ *   `revision` and `down_revision`.
+ */
+function isDatabaseMigration(currentPath, content) {
+  const segments = currentPath.split("/");
+  const fileName = segments.at(-1);
+  if (fileName === "__init__.py") return false;
+  const directories = segments.slice(0, -1);
+  const inMigrations = directories.includes("migrations");
+  const inVersions = directories.includes("versions");
+  if (!inMigrations && !inVersions) return false;
+  const code = maskPythonCommentsAndStrings(content);
+  if (inMigrations && (/^class\s+Migration\s*\(/m.test(code) || /^operations\s*(?::[^=\n]+)?=/m.test(code))) return true;
+  if (inMigrations && fileName === "env.py" && /^from\s+alembic\s+import\s+[^\n]*\bcontext\b/m.test(code)) return true;
+  return inVersions && /^revision\s*[:=]/m.test(code) && /^down_revision\s*[:=]/m.test(code);
 }
 
 function skipped(kind, signals, riskReductionScore, maintenanceCost, skipReason, preferredCoveragePath) {
