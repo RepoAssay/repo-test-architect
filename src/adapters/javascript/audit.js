@@ -15,6 +15,15 @@ const SOURCE_ROOTS = ["src/", "source/", "lib/"];
 const GENERIC_SOURCE_BASENAMES = new Set(["handler", "index", "types", "utils"]);
 const PACKAGE_ROOT_SUPPORT_DIRECTORIES = new Set(["scripts", "docs", "examples", "e2e", "playwright", "cypress", "testing", "test-utils", "storybook"]);
 const PACKAGE_ROOT_DOUBLE_DIRECTORIES = new Set(["__mocks__", "__fixtures__", "fixtures", "mocks", "__checks__"]);
+/**
+ * Whether a file name is JavaScript tooling configuration or test setup rather than a source; also
+ * used by the core to decide whether a root that several adapters match holds JavaScript sources.
+ * @param {string} basename
+ */
+export function isJavaScriptConfigBasename(basename) {
+  return PACKAGE_ROOT_CONFIG_BASENAME.test(basename);
+}
+
 const PACKAGE_ROOT_CONFIG_BASENAME = /^(?:\.[^/]*rc(?:\.[cm]?[jt]s|\.json|\.ya?ml)?|[^/]*\.config\.[cm]?[jt]sx?|[^/]*\.config\.json|(?:vitest|jest|playwright|cypress|babel|eslint|prettier|tailwind|postcss|webpack|rollup|vite|tsup|commitlint|lint-staged|stylelint|turbo|knip)(?:\.[A-Za-z0-9_-]+)+\.[cm]?[jt]sx?|(?:test|vitest|jest)[-.]?setup\.[cm]?[jt]sx?|setup-?(?:tests?|vitest|jest)\.[cm]?[jt]sx?|global-?(?:setup|teardown)\.[cm]?[jt]sx?|(?:knexfile|gulpfile|gruntfile)\.[cm]?[jt]s|[^/]*\.(?:mocks?|stories|story)\.[cm]?[jt]sx?)$/i;
 const MAX_TRANSITIVE_SOURCE_DEPTH = 2;
 const AVA_ASSERTION_METHODS = ["assert", "deepEqual", "false", "falsy", "is", "like", "not", "notDeepEqual", "notRegex", "notThrows", "notThrowsAsync", "regex", "snapshot", "throws", "throwsAsync", "true", "truthy"];

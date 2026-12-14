@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { callTool, mcpToolNames, mcpTools } from "../src/mcp/tool-definitions.js";
@@ -644,5 +645,47 @@ describe("Swift scheme selection inputs (#310)", () => {
     const selected = callTool("rank_test_candidates", { repoRoot, projectRoot: "Apps/Shop", swiftSchemes: { "Apps/Shop": "Shop Beta" } });
     assert.equal(selected.summary.verificationCommand, "xcodebuild test -project ShopApp.xcodeproj -scheme \"Shop Beta\"");
     assert.deepEqual(selected.blockers, []);
+  });
+});
+
+describe("MCP single-project tools on a root that several adapters audit (#358)", () => {
+  it("requires adapterId to select one audit and rejects an ambiguous root", (t) => {
+    const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-mcp-mixed-root-"));
+    t.after(() => fs.rmSync(repoRoot, { recursive: true, force: true }));
+    const files = {
+      "package.json": JSON.stringify({ name: "app", type: "module", scripts: { test: "node --test" } }),
+      "src/format.js": "export function format(value) {\n  if (value < 0) return 'negative';\n  return String(value);\n}\n",
+      "pyproject.toml": "[project]\nname = \"slugs\"\n\n[tool.pytest.ini_options]\ntestpaths = [\"tests\"]\n",
+      "slugs/__init__.py": "",
+      "slugs/slug.py": "def slug(value):\n    if not value:\n        raise ValueError('empty')\n    return value.lower()\n",
+      "tests/test_slug.py": "from slugs.slug import slug\n\ndef test_slug():\n    assert slug('A') == 'a'\n"
+    };
+    for (const [name, content] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(repoRoot, name)), { recursive: true });
+      fs.writeFileSync(path.join(repoRoot, name), content);
+    }
+
+    assert.throws(
+      () => callTool("rank_test_candidates", { repoRoot, projectRoot: "." }),
+      (error) =>
+        error.kind === "invalid-arguments" &&
+        error.details.argument === "adapterId" &&
+        /audited by several adapters \(javascript, python\)/.test(error.message)
+    );
+
+    const projectAudits = callTool("audit_projects", { repoRoot });
+    for (const adapterId of ["javascript", "python"]) {
+      const audit = projectAudits.audits.find((entry) => entry.adapterId === adapterId).audit;
+      assert.deepEqual(callTool("rank_test_candidates", { repoRoot, projectRoot: ".", adapterId }), callTool("rank_test_candidates", { audit }));
+    }
+    assert.throws(
+      () => callTool("get_audit_graph", { repoRoot, projectRoot: ".", adapterId: "rust" }),
+      (error) => error.kind === "invalid-arguments" && error.details.argument === "adapterId" && /audited by javascript, python/.test(error.message)
+    );
+    const pythonAudit = projectAudits.audits.find((entry) => entry.adapterId === "python").audit;
+    assert.throws(
+      () => callTool("rank_test_candidates", { audit: pythonAudit, adapterId: "python" }),
+      (error) => error.kind === "invalid-arguments" && error.details.argument === "adapterId"
+    );
   });
 });
