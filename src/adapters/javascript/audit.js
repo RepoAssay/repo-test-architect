@@ -2302,10 +2302,8 @@ function collectUsedRequireNames(clause, contentWithoutImports) {
 }
 
 // Import clauses are scanned with regular expressions and can match import-like text inside a
-// regex literal or string (#359); a name that is not an identifier, or a namespace member as
-// collectNamespaceMemberNames passes it, is not referenced and is never compiled.
+// regex literal or string (#359), so the name is escaped before it is compiled.
 function isIdentifierReferenced(content, identifier) {
-  if (!/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?$/.test(identifier)) return false;
   return new RegExp(`\\b${escapeRegExp(identifier)}\\b`).test(content);
 }
 
