@@ -1015,6 +1015,44 @@ def test_property(value):
     assert.deepEqual(audit.coveredButRisky[0].existingTestPaths, ["shop/tests.py"]);
   });
 
+  describe("Django projects run by pytest-django (#360)", () => {
+    function writeDjangoProject(root, files) {
+      fs.mkdirSync(path.join(root, "shop", "test"), { recursive: true });
+      fs.writeFileSync(path.join(root, "manage.py"), "import os\nos.environ.setdefault('DJANGO_SETTINGS_MODULE', 'shop.settings')\n");
+      fs.writeFileSync(path.join(root, "shop", "__init__.py"), "");
+      fs.writeFileSync(path.join(root, "shop", "pricing.py"), "def total(items):\n    if not items:\n        raise ValueError('empty')\n    return sum(items)\n");
+      fs.writeFileSync(
+        path.join(root, "shop", "test", "test_pricing.py"),
+        "from django.test import SimpleTestCase\nfrom shop.pricing import total\n\nclass PricingTests(SimpleTestCase):\n    def test_total(self):\n        self.assertEqual(total([1]), 1)\n"
+      );
+      for (const [name, content] of Object.entries(files)) fs.writeFileSync(path.join(root, name), content);
+    }
+
+    for (const [label, files, expected] of [
+      ["DJANGO_SETTINGS_MODULE in pytest.ini", {
+        "pyproject.toml": "[project]\nname = \"shop\"\ndependencies = [\"django\", \"pytest\"]\n",
+        "pytest.ini": "[pytest]\nDJANGO_SETTINGS_MODULE = shop.settings\n",
+        "uv.lock": ""
+      }, "uv run pytest"],
+      ["DJANGO_SETTINGS_MODULE in [tool.pytest.ini_options]", {
+        "pyproject.toml": "[project]\nname = \"shop\"\ndependencies = [\"django\"]\n\n[tool.pytest.ini_options]\nDJANGO_SETTINGS_MODULE = \"shop.settings\"\n"
+      }, "pytest"],
+      ["a pytest-django dependency", { "requirements.txt": "django\npytest\npytest-django\n" }, "pytest"],
+      ["plain pytest without pytest-django", { "requirements.txt": "django\npytest\n" }, "python manage.py test"]
+    ]) {
+      it(`selects ${expected} for ${label}`, (t) => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-pytest-django-"));
+        t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+        writeDjangoProject(root, files);
+
+        const audit = auditPythonRepo(root);
+
+        assert.ok(audit.profile.testFrameworks.includes("unittest"));
+        assert.equal(audit.profile.testCommand, expected);
+      });
+    }
+  });
+
   it("detects Flask route boundaries, nox sessions, and branch coverage configuration", () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-flask-nox-"));
     fs.mkdirSync(path.join(root, "webapp"), { recursive: true });

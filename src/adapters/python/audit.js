@@ -17,6 +17,7 @@ const EMPTY_PYTEST_DISCOVERY = Object.freeze({
   testPathsDeclared: false,
   pythonFilesDeclared: false,
   hasDiscoveryRules: false,
+  djangoSettingsDeclared: false,
   blockers: []
 });
 const IGNORED_TOP_LEVEL_PACKAGES = new Set([
@@ -255,6 +256,7 @@ function buildPytestDiscovery(root, absoluteConfigPath, content, sections, inher
     testPathsDeclared: rawTestPaths !== undefined,
     pythonFilesDeclared: rawPythonFiles !== undefined,
     hasDiscoveryRules: rawTestPaths !== undefined || rawPythonFiles !== undefined,
+    djangoSettingsDeclared: extractStaticSectionSetting(content, sections, "DJANGO_SETTINGS_MODULE") !== undefined,
     blockers: unboundedTestPaths
       ? ["Inherited pytest testpaths cannot be bounded to the audited project."]
       : []
@@ -390,7 +392,7 @@ function buildProfile(root, files, pytestDiscovery) {
     .join("\n");
   const testFrameworks = detectTestFrameworks(paths, configText, files, pytestDiscovery);
   const commandSelection = pytestDiscovery.blockers.length === 0
-    ? detectTestCommand(paths, configText, testFrameworks, files)
+    ? detectTestCommand(paths, configText, testFrameworks, files, pytestDiscovery)
     : { command: undefined, blockers: pytestDiscovery.blockers };
   const testCommand = commandSelection.command;
   const existingTestLocations = detectExistingTestLocations(paths, pytestDiscovery);
@@ -435,7 +437,7 @@ function detectTestFrameworks(paths, configText, files, pytestDiscovery) {
   return [...frameworks].sort();
 }
 
-function detectTestCommand(paths, configText, frameworks, files) {
+function detectTestCommand(paths, configText, frameworks, files, pytestDiscovery = EMPTY_PYTEST_DISCOVERY) {
   const environmentCommands = detectPythonTestEnvironmentCommands(paths, files);
   if (environmentCommands.length > 1) {
     return {
@@ -447,7 +449,11 @@ function detectTestCommand(paths, configText, frameworks, files) {
   const tool = detectPythonTool(paths, configText);
   const hasDjangoTestProject = paths.includes("manage.py") && files.some((file) => /\bDJANGO_SETTINGS_MODULE\b|\bfrom\s+django\b|\bimport\s+django\b/.test(file.content));
   if (frameworks.includes("unittest") && paths.includes("tests/runtests.py")) return { command: "python tests/runtests.py", blockers: [] };
-  if (frameworks.includes("unittest") && hasDjangoTestProject) {
+  // pytest-django runs Django TestCase classes as well as pytest-style tests, fixtures and
+  // conftest.py files; Django's own runner would skip the latter (#360).
+  const pytestRunsDjango = frameworks.includes("pytest") &&
+    (pytestDiscovery.djangoSettingsDeclared || /\bpytest[-_]django\b/i.test(configText));
+  if (frameworks.includes("unittest") && hasDjangoTestProject && !pytestRunsDjango) {
     if (tool === "uv") return { command: "uv run python manage.py test", blockers: [] };
     if (tool === "poetry") return { command: "poetry run python manage.py test", blockers: [] };
     return { command: "python manage.py test", blockers: [] };
