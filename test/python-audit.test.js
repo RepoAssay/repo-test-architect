@@ -2314,3 +2314,50 @@ describe("colocated pytest modules (#362)", () => {
     assert.ok(targetPaths(audit).includes("shop/test_discount.py"), "test_*.py is not collected when python_files says otherwise");
   });
 });
+
+describe("database migrations (#363)", () => {
+  const BRANCHING = "    if value:\n        return 1\n    return 0\n";
+
+  function auditFiles(t, files) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-migrations-"));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const base = { "pyproject.toml": "[project]\nname = \"shop\"\ndependencies = [\"pytest\"]\n", "shop/__init__.py": "", "shop/migrations/__init__.py": "" };
+    for (const [name, content] of Object.entries({ ...base, ...files })) {
+      fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+      fs.writeFileSync(path.join(root, name), content);
+    }
+    return auditPythonRepo(root);
+  }
+
+  const kindOf = (audit, targetPath) => [...audit.untestedCandidates, ...audit.coveredButRisky, ...audit.skipped].find((target) => target.path === targetPath)?.kind;
+
+  it("skips Django, operations-list and Alembic migrations", (t) => {
+    const audit = auditFiles(t, {
+      "shop/migrations/0002_backfill.py": `from django.db import migrations\n\n\ndef backfill(apps, schema_editor):\n    Order = apps.get_model("shop", "Order")\n    for order in Order.objects.all():\n        if order.items:\n            order.total = sum(item.price for item in order.items)\n        else:\n            order.total = 0\n        order.save()\n\n\nclass Migration(migrations.Migration):\n    dependencies = [("shop", "0001_initial")]\n    operations = [migrations.RunPython(backfill, migrations.RunPython.noop)]\n`,
+      "shop/clickhouse/migrations/0050_channels.py": "from shop.clickhouse.tools import run_sql\n\noperations = [\n    run_sql('CREATE TABLE channels'),\n]\n",
+      "shop/clickhouse/migrations/0061_ttl.py": "from django.conf import settings\nfrom shop.clickhouse.tools import run_sql\n\noperations = (\n    [run_sql('ALTER TABLE heatmaps')]\n    if not settings.TEST\n    else []\n)\n",
+      "shop/clickhouse/migrations/0101_rates.py": "from shop.clickhouse.tools import run_sql\n\noperations: list = [run_sql('CREATE TABLE rates')]\n",
+      "shop/alembic/versions/3f2a_add_orders.py": `revision: str = "3f2a"\ndown_revision = None\n\n\ndef upgrade(value=None):\n${BRANCHING}`
+    });
+
+    for (const migrationPath of ["shop/migrations/0002_backfill.py", "shop/clickhouse/migrations/0050_channels.py", "shop/clickhouse/migrations/0061_ttl.py", "shop/clickhouse/migrations/0101_rates.py", "shop/alembic/versions/3f2a_add_orders.py"]) {
+      assert.equal(kindOf(audit, migrationPath), "migration", migrationPath);
+    }
+    assert.ok(!audit.untestedCandidates.some((target) => target.path.includes("migrations/")));
+    const skippedMigration = audit.skipped.find((target) => target.path === "shop/migrations/0002_backfill.py");
+    assert.match(skippedMigration.reason, /Database migration/);
+  });
+
+  it("keeps migration helpers and look-alikes outside the rule", (t) => {
+    const audit = auditFiles(t, {
+      "shop/migrations/helpers.py": `def batch_size(value):\n${BRANCHING}`,
+      "shop/migration_tools.py": `operations = [1]\n\n\ndef run(value):\n${BRANCHING}`,
+      "shop/versions/current.py": `revision = "1"\n\n\ndef pick(value):\n${BRANCHING}`
+    });
+
+    for (const sourcePath of ["shop/migrations/helpers.py", "shop/migration_tools.py", "shop/versions/current.py"]) {
+      assert.notEqual(kindOf(audit, sourcePath), "migration", sourcePath);
+      assert.ok(audit.untestedCandidates.some((target) => target.path === sourcePath), `${sourcePath} stays a candidate`);
+    }
+  });
+});

@@ -679,6 +679,17 @@ function classifySourceFile(file) {
   const content = file.content;
   const lowerPath = currentPath.toLowerCase();
 
+  if (isDatabaseMigration(currentPath, content)) {
+    return skipped(
+      "migration",
+      ["database-migration"],
+      1,
+      3,
+      "Database migration; generated or one-shot schema and data changes are not unit tested file by file.",
+      "Verify through migration tests, a migration check in CI, or the deployment pipeline."
+    );
+  }
+
   if (isHttpRoute(lowerPath, content)) {
     const frameworkSignal = isDjangoView(lowerPath, content)
       ? "django-view"
@@ -745,6 +756,22 @@ function classifySourceFile(file) {
 
 function recommended(kind, signals, risk, testability, testLevel, riskReductionScore, maintenanceCost, reasons) {
   return { kind, signals, risk, testability, testLevel, riskReductionScore, maintenanceCost, reasons };
+}
+
+/**
+ * Django migrations (`class Migration(migrations.Migration)`), migrations that assign a module-level
+ * `operations` (infi.clickhouse_orm, as PostHog's ClickHouse migrations do, as a list, a conditional
+ * tuple or an annotated list) inside a `migrations/` package, and Alembic revision files in a
+ * `versions/` directory (#363).
+ */
+function isDatabaseMigration(currentPath, content) {
+  const segments = currentPath.split("/");
+  const fileName = segments.at(-1);
+  if (fileName === "__init__.py") return false;
+  const directories = segments.slice(0, -1);
+  if (directories.includes("migrations") &&
+    (/^class\s+Migration\s*\(\s*(?:[\w.]+\.)?Migration\s*\)/m.test(content) || /^operations\s*(?::[^=\n]+)?=/m.test(content))) return true;
+  return directories.at(-1) === "versions" && /^revision\s*[:=]/m.test(content) && /^down_revision\s*[:=]/m.test(content);
 }
 
 function skipped(kind, signals, riskReductionScore, maintenanceCost, skipReason, preferredCoveragePath) {

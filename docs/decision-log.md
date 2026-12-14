@@ -1093,3 +1093,11 @@ Decision: when the Python adapter finds a pytest configuration (local or inherit
 Rationale: pytest collects its default file names anywhere under the rootdir. On PostHog (#325) 134 colocated test modules under `posthog/` (such as `posthog/personhog_client/test_converters.py` beside `converters.py`) were audited as sources, 95 of them ranked untested, and never credited to the module beside them. A pytest configuration is the evidence that pytest is the collector; without one, a `test_*.py` outside a test directory may be a helper module and the stricter rule stays. Such colocated modules are pytest evidence only: a colocated `*_test.py` does not add `unittest` to the frameworks, which would otherwise switch a Django project to `manage.py test`, a runner that neither collects `*_test.py` nor runs plain test functions; and a module named like a test that defines none (`test_mode.py`) stays a source, as review of the first version showed.
 
 Revisit when: a project without pytest configuration colocates tests, or literal `--ignore` options in `addopts` need to remove collected directories from the test set.
+
+### 2026-12-14: Python database migrations are skipped
+
+Decision: the Python adapter skips database migrations with the kind `migration` before any other classification: files in a `migrations/` directory that define a `Migration` class deriving from `Migration` (Django) or assign a module-level `operations` (infi.clickhouse_orm and similar: a list, a conditional tuple or an annotated list), and Alembic revision files in a `versions/` directory that declare both `revision` and `down_revision` (#363).
+
+Rationale: on PostHog (#325) 161 of the root's 621 untested candidates were `posthog/migrations/*.py` (223 counting the ClickHouse and other migration directories), and a migration was the first-ranked untested candidate. Migrations are generated or one-shot schema and data changes that are verified by migration tests, migration checks in CI or the deployment pipeline, not unit tested file by file; ranking them pushes real candidates down. Helper modules inside `migrations/` and look-alikes outside such directories stay audited.
+
+Revisit when: a migration framework uses another shape (yoyo, Peewee migrate, raw SQL runners), or a project keeps substantial reusable logic inside migration modules.
