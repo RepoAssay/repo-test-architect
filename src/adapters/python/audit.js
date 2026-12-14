@@ -391,6 +391,22 @@ function staticGlobMatches(value, pattern) {
   return new RegExp(`^${source}$`).test(value);
 }
 
+/**
+ * Whether pytest, run with this discovery, would collect a test from the project: a module whose name
+ * matches the declared python_files (or pytest's defaults) inside the declared testpaths (or anywhere)
+ * and that defines a test function or Test class. Django's tests.py is not a pytest default.
+ */
+function collectsPytestTest(files, pytestDiscovery) {
+  return files.some((file) => {
+    const filePath = normalizePath(file.path);
+    if (!filePath.endsWith(".py")) return false;
+    const named = pytestDiscovery.hasDiscoveryRules
+      ? isConfiguredPytestTestFile(filePath, pytestDiscovery)
+      : DEFAULT_PYTEST_PYTHON_FILES.some((pattern) => staticGlobMatches(fileNameOf(filePath), pattern));
+    return named && /^\s*(?:async\s+)?def\s+test|^\s*class\s+Test/m.test(file.content);
+  });
+}
+
 function buildProfile(root, files, pytestDiscovery) {
   const paths = files.map((file) => normalizePath(file.path));
   const configText = files
@@ -398,7 +414,8 @@ function buildProfile(root, files, pytestDiscovery) {
     .map((file) => file.content)
     // An ancestor pytest configuration is evidence for this project only when it would collect a
     // test here; a Rust crate or tooling directory below a repository-wide pytest.ini has none (#365).
-    .concat(pytestDiscovery.inherited && paths.some((currentPath) => isTestFile(currentPath, pytestDiscovery)) ? [pytestDiscovery.configContent] : [])
+    // An inherited configuration that cannot be bounded to the project keeps its own blocker instead.
+    .concat(pytestDiscovery.inherited && (pytestDiscovery.blockers.length > 0 || collectsPytestTest(files, pytestDiscovery)) ? [pytestDiscovery.configContent] : [])
     .join("\n");
   const testFrameworks = detectTestFrameworks(paths, configText, files, pytestDiscovery);
   const commandSelection = pytestDiscovery.blockers.length === 0

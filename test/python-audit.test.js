@@ -2382,10 +2382,10 @@ ${BRANCHING}`
 });
 
 describe("inherited pytest configuration without tests (#365)", () => {
-  function auditBelowRepositoryPytest(t, files) {
+  function auditBelowRepositoryPytest(t, files, ancestorPytest = "[pytest]\naddopts = -q\n") {
     const repositoryRoot = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-inherited-no-tests-"));
     t.after(() => fs.rmSync(repositoryRoot, { recursive: true, force: true }));
-    fs.writeFileSync(path.join(repositoryRoot, "pytest.ini"), "[pytest]\naddopts = -q\n");
+    fs.writeFileSync(path.join(repositoryRoot, "pytest.ini"), ancestorPytest);
     const root = path.join(repositoryRoot, "rust", "parser");
     const base = {
       "pyproject.toml": "[build-system]\nrequires = [\"maturin>=1.7,<2.0\"]\nbuild-backend = \"maturin\"\n\n[project]\nname = \"parser_rs\"\n",
@@ -2403,6 +2403,40 @@ describe("inherited pytest configuration without tests (#365)", () => {
 
     assert.ok(!audit.profile.testFrameworks.includes("pytest"));
     assert.equal(audit.profile.testCommand, undefined);
+    assert.ok(audit.profile.blockers.includes("No supported Python test framework detected."));
+    assert.ok(!audit.profile.setupSignals.includes("pytest dependency"));
+  });
+
+  for (const [label, files] of [
+    ["only a Django tests.py", { "parser/__init__.py": "", "parser/tests.py": "from django.test import SimpleTestCase\n\nclass ParserTests(SimpleTestCase):\n    def test_parse(self):\n        self.assertTrue(True)\n" }],
+    ["only a test-named module that defines no test", { "tests/test_data.py": "DATA = 1\n" }]
+  ]) {
+    it(`does not select pytest for a project with ${label}`, (t) => {
+      const audit = auditBelowRepositoryPytest(t, files);
+
+      assert.notEqual(audit.profile.testCommand, "pytest");
+    });
+  }
+
+  for (const [label, ancestor, files] of [
+    ["a colocated test module", "[pytest]\naddopts = -q\n", { "parser/__init__.py": "", "parser/test_lexer.py": "def test_lexer():\n    assert True\n" }],
+    ["inherited testpaths inside the project", "[pytest]\ntestpaths = rust/parser/checks\n", { "checks/test_lexer.py": "def test_lexer():\n    assert True\n" }],
+    ["inherited python_files", "[pytest]\npython_files = check_*.py\n", { "checks/check_lexer.py": "def test_lexer():\n    assert True\n" }]
+  ]) {
+    it(`keeps pytest for ${label}`, (t) => {
+      const audit = auditBelowRepositoryPytest(t, files, ancestor);
+
+      assert.ok(audit.profile.testFrameworks.includes("pytest"));
+      assert.equal(audit.profile.testCommand, "pytest");
+    });
+  }
+
+  it("keeps the inherited blocker when testpaths point outside the project", (t) => {
+    const audit = auditBelowRepositoryPytest(t, { "tests/test_core.py": "def test_core():\n    assert True\n" }, "[pytest]\ntestpaths = other\n");
+
+    assert.ok(audit.profile.testFrameworks.includes("pytest"));
+    assert.ok(audit.profile.blockers.includes("Inherited pytest testpaths cannot be bounded to the audited project."));
+    assert.ok(!audit.profile.blockers.includes("No supported Python test framework detected."));
   });
 
   it("still selects pytest when the inherited configuration collects a test", (t) => {
