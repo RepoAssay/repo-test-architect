@@ -2203,3 +2203,114 @@ describe("Django settings inherited from an ancestor pytest configuration (#360 
     assert.equal(auditPythonRepo(root, { repositoryRoot }).profile.testCommand, "pytest");
   });
 });
+
+describe("colocated pytest modules (#362)", () => {
+  function writeProject(t, files) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-colocated-"));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const base = {
+      "pyproject.toml": "[project]\nname = \"shop\"\ndependencies = [\"pytest\"]\n",
+      "shop/__init__.py": "",
+      "shop/discount.py": "def discount(amount, code):\n    if code == 'HALF':\n        return amount / 2\n    if code:\n        raise ValueError('code')\n    return amount\n",
+      "shop/test_discount.py": "from shop.discount import discount\n\ndef test_half():\n    assert discount(10, 'HALF') == 5\n"
+    };
+    for (const [name, content] of Object.entries({ ...base, ...files })) {
+      fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+      fs.writeFileSync(path.join(root, name), content);
+    }
+    return auditPythonRepo(root);
+  }
+
+  const targetPaths = (audit) => [...audit.untestedCandidates, ...audit.coveredButRisky, ...audit.skipped].map((target) => target.path);
+
+  for (const [label, config] of [
+    ["pytest.ini", { "pytest.ini": "[pytest]\naddopts = -q\n" }],
+    ["[tool.pytest.ini_options]", { "pyproject.toml": "[project]\nname = \"shop\"\ndependencies = [\"pytest\"]\n\n[tool.pytest.ini_options]\naddopts = \"-q\"\n" }]
+  ]) {
+    it(`treats test_*.py beside its module as a test under ${label} without discovery rules`, (t) => {
+      const audit = writeProject(t, config);
+
+      const discount = audit.coveredButRisky.find((target) => target.path === "shop/discount.py");
+      assert.ok(discount, "the module is credited to its colocated test");
+      assert.deepEqual(discount.existingTestPaths, ["shop/test_discount.py"]);
+      assert.ok(!targetPaths(audit).includes("shop/test_discount.py"), "the test module is not audited as a source");
+    });
+  }
+
+  it("keeps pytest as the runner for a colocated *_test.py module", (t) => {
+    const audit = writeProject(t, {
+      "pytest.ini": "[pytest]\naddopts = -q\n",
+      "shop/test_discount.py": "import os\n",
+      "shop/discount_test.py": "from shop.discount import discount\n\ndef test_half():\n    assert discount(10, 'HALF') == 5\n"
+    });
+
+    assert.deepEqual(audit.profile.testFrameworks, ["pytest"]);
+    assert.deepEqual(audit.coveredButRisky.find((target) => target.path === "shop/discount.py")?.existingTestPaths, ["shop/discount_test.py"]);
+  });
+
+  it("keeps the pytest command for a Django project whose colocated test is a pytest function", (t) => {
+    const audit = writeProject(t, {
+      "requirements.txt": "django\npytest\n",
+      "manage.py": "import os\nos.environ.setdefault('DJANGO_SETTINGS_MODULE', 'shop.settings')\n",
+      "pytest.ini": "[pytest]\naddopts = -q\n",
+      "shop/test_discount.py": "import os\n",
+      "shop/discount_test.py": "from shop.discount import discount\n\ndef test_half():\n    assert discount(10, 'HALF') == 5\n"
+    });
+
+    assert.equal(audit.profile.testCommand, "pytest");
+    assert.ok(!audit.profile.testFrameworks.includes("unittest"));
+  });
+
+  it("keeps a module named like a test that defines no test as a source", (t) => {
+    const audit = writeProject(t, {
+      "pytest.ini": "[pytest]\naddopts = -q\n",
+      "shop/test_mode.py": "def enabled(flags):\n    if 'test' in flags:\n        return True\n    return False\n"
+    });
+
+    assert.ok(targetPaths(audit).includes("shop/test_mode.py"));
+    assert.ok(audit.coveredButRisky.some((target) => target.path === "shop/discount.py"));
+  });
+
+  it("applies an inherited ancestor pytest configuration without discovery rules", (t) => {
+    const repositoryRoot = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-colocated-inherited-"));
+    t.after(() => fs.rmSync(repositoryRoot, { recursive: true, force: true }));
+    const root = path.join(repositoryRoot, "services", "shop");
+    fs.writeFileSync(path.join(repositoryRoot, "pytest.ini"), "[pytest]\naddopts = -q\n");
+    for (const [name, content] of Object.entries({
+      "pyproject.toml": "[project]\nname = \"shop\"\ndependencies = [\"pytest\"]\n",
+      "shop/__init__.py": "",
+      "shop/discount.py": "def discount(amount, code):\n    if code:\n        return amount / 2\n    return amount\n",
+      "shop/test_discount.py": "from shop.discount import discount\n\ndef test_half():\n    assert discount(10, 'HALF') == 5\n"
+    })) {
+      fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+      fs.writeFileSync(path.join(root, name), content);
+    }
+
+    const audit = auditPythonRepo(root, { repositoryRoot });
+
+    assert.deepEqual(audit.coveredButRisky.find((target) => target.path === "shop/discount.py")?.existingTestPaths, ["shop/test_discount.py"]);
+  });
+
+  it("follows declared testpaths that leave a colocated module out", (t) => {
+    const audit = writeProject(t, { "pytest.ini": "[pytest]\ntestpaths = tests\n" });
+
+    assert.ok(targetPaths(audit).includes("shop/test_discount.py"));
+  });
+
+  it("keeps the test-directory rule without a pytest configuration", (t) => {
+    const audit = writeProject(t, {});
+
+    assert.ok(targetPaths(audit).includes("shop/test_discount.py"));
+    assert.ok(!audit.coveredButRisky.some((target) => target.path === "shop/discount.py"));
+  });
+
+  it("follows declared python_files instead of the defaults", (t) => {
+    const audit = writeProject(t, {
+      "pytest.ini": "[pytest]\npython_files = check_*.py\n",
+      "shop/check_discount.py": "from shop.discount import discount\n\ndef test_plain():\n    assert discount(3, '') == 3\n"
+    });
+
+    assert.deepEqual(audit.coveredButRisky.find((target) => target.path === "shop/discount.py")?.existingTestPaths, ["shop/check_discount.py"]);
+    assert.ok(targetPaths(audit).includes("shop/test_discount.py"), "test_*.py is not collected when python_files says otherwise");
+  });
+});

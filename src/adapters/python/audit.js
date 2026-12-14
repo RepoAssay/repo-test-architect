@@ -40,7 +40,7 @@ export function auditPythonRepo(root, options = {}) {
   finishAuditPhase(onPhaseTiming, "python", "traversal-and-text-read", phaseStartedAt);
 
   phaseStartedAt = startAuditPhase(onPhaseTiming);
-  const pytestDiscovery = detectPytestDiscovery(root, files, options.repositoryRoot);
+  const pytestDiscovery = withColocatedPytestModules(detectPytestDiscovery(root, files, options.repositoryRoot), files);
   const profile = buildProfile(root, files, pytestDiscovery);
   finishAuditPhase(onPhaseTiming, "python", "project-and-build-ownership", phaseStartedAt);
 
@@ -438,7 +438,7 @@ function detectTestFrameworks(paths, configText, files, pytestDiscovery) {
   const testText = files.filter((file) => isPythonTestSupportFile(file.path, pytestDiscovery)).map((file) => file.content).join("\n");
   const signalText = `${configText}\n${testText}`;
   if (/\bpytest\b/i.test(configText) || /(?:^|\n)\s*(?:import\s+pytest\b|from\s+pytest\s+import\b)|@pytest\./m.test(testText)) frameworks.add("pytest");
-  if (/\bunittest\b|\bfrom\s+django\.test\s+import\b/i.test(signalText) || paths.some((item) => isTestFile(item, pytestDiscovery) && /_test\.py$/.test(item))) frameworks.add("unittest");
+  if (/\bunittest\b|\bfrom\s+django\.test\s+import\b/i.test(signalText) || paths.some((item) => isTestFile(item, pytestDiscovery) && /_test\.py$/.test(item) && !pytestDiscovery.colocatedTestPaths?.has(normalizePath(item)))) frameworks.add("unittest");
   if (/\bpytest[-_]asyncio\b|@pytest\.mark\.asyncio\b/i.test(signalText)) frameworks.add("pytest-asyncio");
   if (/\bpytest[-_]anyio\b|@pytest\.mark\.anyio\b|\bfrom\s+anyio\s+import\b/i.test(signalText)) frameworks.add("anyio");
   if (/\bhypothesis\b|\bfrom\s+hypothesis\s+import\b|@given\s*\(/i.test(signalText)) frameworks.add("hypothesis");
@@ -962,10 +962,28 @@ function parseDeclaredProjectName(content) {
   return undefined;
 }
 
+/**
+ * A pytest configuration without testpaths or python_files collects its default file names anywhere
+ * under the rootdir (#362). Outside a test directory such a module counts as a test only when it
+ * defines one (a test function or a Test class), so a production module named test_mode.py stays a
+ * source.
+ */
+function withColocatedPytestModules(pytestDiscovery, files) {
+  if (pytestDiscovery.configPath === undefined || pytestDiscovery.hasDiscoveryRules) return pytestDiscovery;
+  const colocatedTestPaths = new Set(files
+    .map((file) => ({ path: normalizePath(file.path), content: file.content }))
+    .filter(({ path: filePath }) => filePath.endsWith(".py") && !isInTestsDirectory(filePath) &&
+      DEFAULT_PYTEST_PYTHON_FILES.some((pattern) => staticGlobMatches(fileNameOf(filePath), pattern)))
+    .filter(({ content }) => /^\s*(?:async\s+)?def\s+test|^\s*class\s+Test/m.test(content))
+    .map(({ path: filePath }) => filePath));
+  return colocatedTestPaths.size === 0 ? pytestDiscovery : { ...pytestDiscovery, colocatedTestPaths };
+}
+
 function isTestFile(currentPath, pytestDiscovery = EMPTY_PYTEST_DISCOVERY) {
   const normalized = normalizePath(currentPath);
   const fileName = fileNameOf(normalized);
   if (pytestDiscovery.hasDiscoveryRules) return isConfiguredPytestTestFile(normalized, pytestDiscovery);
+  if (pytestDiscovery.colocatedTestPaths?.has(normalized)) return true;
   return fileName === "tests.py" || (isInTestsDirectory(normalized) && (fileName.startsWith("test_") || fileName.endsWith("_test.py")));
 }
 
