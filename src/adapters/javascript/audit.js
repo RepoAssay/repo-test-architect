@@ -2301,8 +2301,10 @@ function collectUsedRequireNames(clause, contentWithoutImports) {
   return names;
 }
 
+// Import clauses are scanned with regular expressions and can match import-like text inside a
+// regex literal or string (#359), so the name is escaped before it is compiled.
 function isIdentifierReferenced(content, identifier) {
-  return new RegExp(`\\b${identifier.replace(/[$]/g, "\\$")}\\b`).test(content);
+  return new RegExp(`\\b${escapeRegExp(identifier)}\\b`).test(content);
 }
 
 function collectImportClauseNames(clause, content) {

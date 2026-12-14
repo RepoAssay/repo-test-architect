@@ -2633,3 +2633,29 @@ describe("workspace-inherited runner (#329) and stale runner configuration (#330
     assert.equal(auditJavaScriptRepo(root).profile.testCommand, "npm run test");
   });
 });
+
+describe("JavaScript import scanning", () => {
+  it("audits a source whose regex literal contains import syntax (#359)", (t) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-js-import-regex-"));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    fs.mkdirSync(path.join(root, "src"), { recursive: true });
+    fs.mkdirSync(path.join(root, "test"), { recursive: true });
+    fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "registry", type: "module", scripts: { test: "node --test" } }));
+    fs.writeFileSync(
+      path.join(root, "src/registry.js"),
+      "const pattern = /^import (?:(\\w+)|\\{([^}]*)\\}) from '\\.\\/([^']+)'/gm;\n" +
+        "export function names(text) {\n  if (!text) return [];\n  return [...text.matchAll(pattern)].map((match) => match[1] ?? match[3]);\n}\n"
+    );
+    fs.writeFileSync(
+      path.join(root, "test/registry.test.js"),
+      'import { test } from "node:test";\nimport assert from "node:assert/strict";\nimport { names } from "../src/registry.js";\n\n' +
+        'test("names", () => {\n  assert.deepEqual(names("import a from \'./a\'"), ["a"]);\n});\n'
+    );
+
+    const audit = auditJavaScriptRepo(root);
+
+    const target = audit.coveredButRisky.find((candidate) => candidate.path === "src/registry.js");
+    assert.ok(target, "src/registry.js is audited and credited to its test");
+    assert.deepEqual(target.existingTestPaths, ["test/registry.test.js"]);
+  });
+});
