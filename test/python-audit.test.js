@@ -1038,7 +1038,21 @@ def test_property(value):
         "pyproject.toml": "[project]\nname = \"shop\"\ndependencies = [\"django\"]\n\n[tool.pytest.ini_options]\nDJANGO_SETTINGS_MODULE = \"shop.settings\"\n"
       }, "pytest"],
       ["a pytest-django dependency", { "requirements.txt": "django\npytest\npytest-django\n" }, "pytest"],
-      ["plain pytest without pytest-django", { "requirements.txt": "django\npytest\n" }, "python manage.py test"]
+      ["plain pytest without pytest-django", { "requirements.txt": "django\npytest\n" }, "python manage.py test"],
+      ["a commented-out pytest-django requirement", { "requirements.txt": "django\npytest\n# pytest-django (removed)\n" }, "python manage.py test"],
+      ["pytest-django installed only by a nox session", {
+        "requirements.txt": "django\npytest\n",
+        "noxfile.py": "import nox\n\n@nox.session\ndef typecheck(session):\n    session.install('mypy', 'django-stubs', 'pytest-django')\n    session.run('mypy', 'shop')\n"
+      }, "python manage.py test"],
+      ["DJANGO_SETTINGS_MODULE outside the pytest section", {
+        "requirements.txt": "django\npytest\n",
+        "setup.cfg": "[tool:pytest]\naddopts = -q\n\n[django]\nDJANGO_SETTINGS_MODULE = shop.settings\n"
+      }, "python manage.py test"],
+      ["DJANGO_SETTINGS_MODULE in setup.cfg [tool:pytest] with Poetry", {
+        "pyproject.toml": "[tool.poetry]\nname = \"shop\"\n\n[tool.poetry.dependencies]\ndjango = \"*\"\npytest = \"*\"\n",
+        "poetry.lock": "",
+        "setup.cfg": "[tool:pytest]\nDJANGO_SETTINGS_MODULE = shop.settings\n"
+      }, "poetry run pytest"]
     ]) {
       it(`selects ${expected} for ${label}`, (t) => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-pytest-django-"));

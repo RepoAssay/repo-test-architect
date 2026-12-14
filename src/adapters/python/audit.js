@@ -452,7 +452,7 @@ function detectTestCommand(paths, configText, frameworks, files, pytestDiscovery
   // pytest-django runs Django TestCase classes as well as pytest-style tests, fixtures and
   // conftest.py files; Django's own runner would skip the latter (#360).
   const pytestRunsDjango = frameworks.includes("pytest") &&
-    (pytestDiscovery.djangoSettingsDeclared || /\bpytest[-_]django\b/i.test(configText));
+    (pytestDiscovery.djangoSettingsDeclared || declaresPytestDjangoDependency(files));
   if (frameworks.includes("unittest") && hasDjangoTestProject && !pytestRunsDjango) {
     if (tool === "uv") return { command: "uv run python manage.py test", blockers: [] };
     if (tool === "poetry") return { command: "poetry run python manage.py test", blockers: [] };
@@ -472,6 +472,15 @@ function detectTestCommand(paths, configText, frameworks, files, pytestDiscovery
     return { command: `${prefix}python -m unittest ${discovery.command}`, blockers: [] };
   }
   return { command: undefined, blockers: [] };
+}
+
+// Only the project's own dependency declarations count, not comments, nox sessions, tox
+// environments or an inherited ancestor configuration (#360).
+const PYTHON_DEPENDENCY_FILES = new Set(["pyproject.toml", "requirements.txt", "setup.cfg", "setup.py"]);
+
+function declaresPytestDjangoDependency(files) {
+  return files.some((file) => PYTHON_DEPENDENCY_FILES.has(normalizePath(file.path)) &&
+    file.content.split(/\r?\n/).some((line) => /\bpytest[-_]django\b/i.test(line.replace(/#.*$/, ""))));
 }
 
 function detectUnittestDiscovery(paths) {
