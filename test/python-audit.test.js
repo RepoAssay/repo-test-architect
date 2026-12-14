@@ -2078,3 +2078,128 @@ describe("Python skipped tests", () => {
     }
   });
 });
+
+describe("Python application source scope (#361)", () => {
+  function writeApp(t, files) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-app-scope-"));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const base = {
+      "pyproject.toml": "[project]\nname = \"shop\"\nversion = \"0.0.0\"\ndependencies = [\"pytest\"]\n",
+      "shop/__init__.py": "",
+      "shop/pricing.py": "def total(items):\n    if not items:\n        raise ValueError('empty')\n    return sum(items)\n",
+      "billing/__init__.py": "",
+      "billing/tax.py": "def vat(amount, rate):\n    if rate < 0:\n        raise ValueError('rate')\n    return round(amount * rate, 2)\n",
+      "billing/tests/__init__.py": "",
+      "billing/tests/test_tax.py": "from billing.tax import vat\n\ndef test_vat():\n    assert vat(10, 0.25) == 2.5\n",
+      "scripts/__init__.py": "",
+      "scripts/release.py": "def release(value):\n    return value if value else None\n"
+    };
+    for (const [name, content] of Object.entries({ ...base, ...files })) {
+      if (content === undefined) continue;
+      fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+      fs.writeFileSync(path.join(root, name), content);
+    }
+    return root;
+  }
+
+  function scopeOf(audit, targetPath) {
+    if (audit.skipped.some((target) => target.path === targetPath && target.kind === "source-scope-exclusion")) return "excluded";
+    if (audit.coveredButRisky.some((target) => target.path === targetPath)) return "covered";
+    if (audit.untestedCandidates.some((target) => target.path === targetPath)) return "untested";
+    return audit.skipped.some((target) => target.path === targetPath) ? "skipped" : "absent";
+  }
+
+  for (const [label, marker] of [["a uv virtual project", { "uv.lock": "" }], ["a Django project", { "manage.py": "import os\n" }]]) {
+    it(`owns every top-level package of ${label} without [build-system]`, (t) => {
+      const audit = auditPythonRepo(writeApp(t, marker));
+
+      assert.equal(scopeOf(audit, "shop/pricing.py"), "untested");
+      assert.equal(scopeOf(audit, "billing/tax.py"), "covered");
+      assert.deepEqual(audit.coveredButRisky.find((target) => target.path === "billing/tax.py").existingTestPaths, ["billing/tests/test_tax.py"]);
+      assert.equal(scopeOf(audit, "scripts/release.py"), "excluded", "ignored top-level names stay outside");
+    });
+  }
+
+  it("keeps a buildable project to the package that shares its name", (t) => {
+    const audit = auditPythonRepo(writeApp(t, {
+      "uv.lock": "",
+      "pyproject.toml": "[build-system]\nrequires = [\"hatchling\"]\nbuild-backend = \"hatchling.build\"\n\n[project]\nname = \"shop\"\nversion = \"0.0.0\"\ndependencies = [\"pytest\"]\n"
+    }));
+
+    assert.equal(scopeOf(audit, "shop/pricing.py"), "untested");
+    assert.equal(scopeOf(audit, "billing/tax.py"), "excluded");
+  });
+
+  it("credits imports and Django routes across an application's packages", (t) => {
+    const audit = auditPythonRepo(writeApp(t, {
+      "manage.py": "import os\nos.environ.setdefault('DJANGO_SETTINGS_MODULE', 'shop.settings')\n",
+      "shop/settings.py": "ROOT_URLCONF = \"shop.urls\"\n",
+      "shop/urls.py": "from django.urls import path\nfrom billing.views import pay\n\nurlpatterns = [path(\"pay/\", pay)]\n",
+      "billing/views.py": "from django.http import HttpResponse\n\ndef pay(request):\n    if request.method == 'POST':\n        return HttpResponse('ok')\n    return HttpResponse('no')\n",
+      "billing/invoice.py": "from shop.pricing import total\n\ndef invoice(items):\n    return {'total': total(items)}\n",
+      "billing/tests/test_routes.py": "from django.test import TestCase\n\nclass PayTests(TestCase):\n    def test_pay(self):\n        response = self.client.get('/pay/')\n        assert response.status_code == 200\n",
+      "billing/tests/test_invoice.py": "from billing.invoice import invoice\n\ndef test_invoice():\n    assert invoice([2])['total'] == 2\n"
+    }));
+
+    const evidenceKinds = (targetPath) => (audit.coveredButRisky.find((target) => target.path === targetPath)?.existingTestEvidence ?? []).map((evidence) => evidence.kind);
+    assert.ok(evidenceKinds("shop/pricing.py").includes("bounded-dependency"), "an import from a sibling package is evidence");
+    assert.ok(evidenceKinds("billing/views.py").includes("python-test-client-route"), "a route wired in a sibling package's URLconf is evidence");
+  });
+
+  for (const [label, files] of [
+    ["setup.py", { "uv.lock": "", "setup.py": "from setuptools import setup\nsetup(name='shop')\n" }],
+    ["setup.cfg", { "manage.py": "import os\n", "setup.cfg": "[metadata]\nname = shop\n" }],
+    ["[tool.uv] package = true", { "uv.lock": "", "pyproject.toml": "[project]\nname = \"shop\"\nversion = \"0.0.0\"\ndependencies = [\"pytest\"]\n\n[tool.uv]\npackage = true\n" }],
+    ["[tool.uv] package = true with a comment", { "uv.lock": "", "pyproject.toml": "[project]\nname = \"shop\"\nversion = \"0.0.0\"\ndependencies = [\"pytest\"]\n\n[tool.uv]\npackage = true  # build the wheel\n" }],
+    ["a dotted build-system key", { "uv.lock": "", "pyproject.toml": "build-system.requires = [\"hatchling\"]\nbuild-system.build-backend = \"hatchling.build\"\n\n[project]\nname = \"shop\"\nversion = \"0.0.0\"\ndependencies = [\"pytest\"]\n" }]
+  ]) {
+    it(`treats a project with ${label} as buildable and keeps the name-matched package`, (t) => {
+      const audit = auditPythonRepo(writeApp(t, files));
+
+      assert.equal(scopeOf(audit, "billing/tax.py"), "excluded");
+    });
+  }
+
+  it("owns an application's utilities but not its test, sample or vendored packages", (t) => {
+    const extra = {};
+    for (const name of ["utils", "vendor", "test_utils", "sandbox", "testproject", "fixtures"]) {
+      extra[`${name}/__init__.py`] = "";
+      extra[`${name}/helpers.py`] = "def pick(value):\n    if value:\n        return value\n    return None\n";
+    }
+    const audit = auditPythonRepo(writeApp(t, { "uv.lock": "", ...extra }));
+
+    assert.equal(scopeOf(audit, "utils/helpers.py"), "untested");
+    for (const name of ["vendor", "test_utils", "sandbox", "testproject"]) {
+      assert.equal(scopeOf(audit, `${name}/helpers.py`), "excluded", name);
+    }
+    assert.notEqual(scopeOf(audit, "fixtures/helpers.py"), "untested");
+  });
+
+  it("still leaves a nested Python project inside an owned package to its own audit", (t) => {
+    const audit = auditPythonRepo(writeApp(t, {
+      "uv.lock": "",
+      "billing/parser/pyproject.toml": "[project]\nname = \"parser\"\n",
+      "billing/parser/parse.py": "def parse(value):\n    if not value:\n        return None\n    return value.split(',')\n"
+    }));
+
+    assert.equal(scopeOf(audit, "billing/tax.py"), "covered");
+    assert.equal(scopeOf(audit, "billing/parser/parse.py"), "absent", "a directory with its own pyproject.toml is pruned from traversal");
+  });
+});
+
+describe("Django settings inherited from an ancestor pytest configuration (#360 follow-up)", () => {
+  it("selects pytest when the ancestor pytest.ini sets DJANGO_SETTINGS_MODULE", (t) => {
+    const repositoryRoot = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-inherited-django-"));
+    t.after(() => fs.rmSync(repositoryRoot, { recursive: true, force: true }));
+    const root = path.join(repositoryRoot, "services", "shop");
+    fs.mkdirSync(path.join(root, "shop", "test"), { recursive: true });
+    fs.writeFileSync(path.join(repositoryRoot, "pytest.ini"), "[pytest]\nDJANGO_SETTINGS_MODULE = shop.settings\n");
+    fs.writeFileSync(path.join(root, "requirements.txt"), "django\npytest\n");
+    fs.writeFileSync(path.join(root, "manage.py"), "import os\nos.environ.setdefault('DJANGO_SETTINGS_MODULE', 'shop.settings')\n");
+    fs.writeFileSync(path.join(root, "shop", "__init__.py"), "");
+    fs.writeFileSync(path.join(root, "shop", "pricing.py"), "def total(items):\n    return sum(items)\n");
+    fs.writeFileSync(path.join(root, "shop", "test", "test_pricing.py"), "from django.test import SimpleTestCase\nfrom shop.pricing import total\n\nclass PricingTests(SimpleTestCase):\n    def test_total(self):\n        self.assertEqual(total([1]), 1)\n");
+
+    assert.equal(auditPythonRepo(root, { repositoryRoot }).profile.testCommand, "pytest");
+  });
+});
