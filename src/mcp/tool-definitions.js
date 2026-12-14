@@ -344,7 +344,7 @@ function repositoryScanOptions(args) {
 }
 
 // Arguments that only make sense when the tool scans a repository itself.
-const scanOnlyArguments = ["changedPaths", "excludeProjectRoots", "goTarget", "swiftSchemes", "projectRoot"];
+const scanOnlyArguments = ["changedPaths", "excludeProjectRoots", "goTarget", "swiftSchemes", "projectRoot", "adapterId"];
 
 /**
  * Artifact-consuming tools accept either the saved artifact or repoRoot. Scanning again is deterministic
@@ -408,8 +408,17 @@ function resolveAudit(tool, args) {
       swiftSchemes: optionalSwiftSchemes(args.swiftSchemes)
     });
     const adapterId = args.adapterId === undefined ? undefined : requireString(args.adapterId, "adapterId");
-    const entries = projectAudits.audits.filter((candidate) => normalizeProjectRoot(candidate.projectRoot) === projectRoot &&
-      (adapterId === undefined || candidate.adapterId === adapterId));
+    const rootEntries = projectAudits.audits.filter((candidate) => normalizeProjectRoot(candidate.projectRoot) === projectRoot);
+    const entries = rootEntries.filter((candidate) => adapterId === undefined || candidate.adapterId === adapterId);
+
+    if (entries.length === 0 && rootEntries.length > 0) {
+      // The root is audited, but not by the requested adapter; adapter ids are registry values.
+      throw new McpToolError(
+        "invalid-arguments",
+        `adapterId does not audit projectRoot; it is audited by ${rootEntries.map((candidate) => candidate.adapterId).join(", ")} for ${tool.name}.`,
+        { toolName: tool.name, argument: "adapterId" }
+      );
+    }
 
     if (entries.length > 1) {
       // Several adapters audit a root that carries markers for each (#358); adapter ids are registry values.

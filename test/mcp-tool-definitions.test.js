@@ -680,7 +680,12 @@ describe("MCP single-project tools on a root that several adapters audit (#358)"
     }
     assert.throws(
       () => callTool("get_audit_graph", { repoRoot, projectRoot: ".", adapterId: "rust" }),
-      (error) => error.kind === "invalid-arguments" && error.details.argument === "projectRoot"
+      (error) => error.kind === "invalid-arguments" && error.details.argument === "adapterId" && /audited by javascript, python/.test(error.message)
+    );
+    const pythonAudit = projectAudits.audits.find((entry) => entry.adapterId === "python").audit;
+    assert.throws(
+      () => callTool("rank_test_candidates", { audit: pythonAudit, adapterId: "python" }),
+      (error) => error.kind === "invalid-arguments" && error.details.argument === "adapterId"
     );
   });
 });

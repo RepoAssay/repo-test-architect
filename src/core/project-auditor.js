@@ -4,6 +4,7 @@ import { getAdapter } from "./adapter-registry.js";
 import { InvalidOptionError } from "./invalid-option-error.js";
 import { detectProjects } from "./project-detector.js";
 import { describeFailedProject, sortFailedProjects } from "./project-failures.js";
+import { hasProjectSourceFile } from "./project-stats.js";
 
 /**
  * @typedef {object} ProjectAuditEntry
@@ -106,7 +107,7 @@ export function auditDetectedProjects(repoRoot, options = {}) {
       }
     }
 
-    const keptAudits = selectRootAudits(rootAudits);
+    const keptAudits = selectRootAudits(rootAudits, projectRoot, collectNestedProjectRoots(detection.root, detection.projects, project));
     const entryCount = keptAudits.length + rootFailures.length;
     for (const { adapterId, audit } of keptAudits) {
       audits.push({
@@ -139,21 +140,28 @@ export function auditDetectedProjects(repoRoot, options = {}) {
 }
 
 /**
- * On a root that several adapters match, an adapter whose audit has no targets at all (nothing
- * untested, covered or skipped) found no sources of its language there: a package.json that only
- * registers a Python package with a task runner, for example. Such audits are dropped so that they
- * add no profile, blocker or missing-framework finding; when no adapter has targets, the first
- * audit in registry order is kept, as before multi-adapter roots were audited.
+ * On a root that several adapters match, an adapter owns the root when the root holds at least one
+ * source file of the adapter's languages outside nested projects. Audits of adapters that own
+ * nothing there (a package.json that only registers a Python package with a task runner, for
+ * example) are dropped, so that they add no profile, generic blocker or missing-framework finding.
+ * When no adapter owns the root, the first audit in registry order is kept, as before such roots
+ * were audited by each adapter. Ownership depends on the files on disk, never on changed paths or
+ * on what an audit reports, so a changed-paths scan keeps the full scan's entries and ids.
  * @param {Array<{ adapterId: string, audit: any }>} rootAudits
+ * @param {string} absoluteProjectRoot
+ * @param {Set<string>} nestedProjectRoots absolute paths
  */
-function selectRootAudits(rootAudits) {
+function selectRootAudits(rootAudits, absoluteProjectRoot, nestedProjectRoots) {
   if (rootAudits.length <= 1) return rootAudits;
-  const withTargets = rootAudits.filter(({ audit }) => hasAuditTargets(audit));
-  return withTargets.length > 0 ? withTargets : rootAudits.slice(0, 1);
+  const owning = rootAudits.filter(({ adapterId }) =>
+    hasProjectSourceFile(absoluteProjectRoot, nestedProjectRoots, getAdapter(adapterId).languages ?? []));
+  return owning.length > 0 ? owning : rootAudits.slice(0, 1);
 }
 
-function hasAuditTargets(audit) {
-  return ["untestedCandidates", "coveredButRisky", "skipped"].some((key) => Array.isArray(audit?.[key]) && audit[key].length > 0);
+function collectNestedProjectRoots(repoRoot, projects, project) {
+  return new Set(projects
+    .filter((candidate) => candidate.root !== project.root && isInsideProject(project.root, candidate.root))
+    .map((candidate) => path.resolve(repoRoot, candidate.root)));
 }
 
 /**

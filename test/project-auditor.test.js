@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { auditDetectedProjects } from "../src/core/project-auditor.js";
+import { createProjectFindings } from "../src/core/project-findings.js";
 
 describe("project auditor", () => {
   it("audits a literal C# production/test pair once at the common root", () => {
@@ -734,6 +735,62 @@ describe("project auditor: roots that several adapters match (#358)", () => {
 
     assert.deepEqual(result.audits.map((entry) => [entry.projectId, entry.adapterId]), [[".", "python"]]);
     assert.deepEqual(result.audits[0].audit.coveredButRisky.map((target) => target.path), ["slugs/slug.py"]);
+  });
+
+  it("decides ownership on the whole root, so a changed-paths scan keeps the full scan's entries", (t) => {
+    const root = tempRoot(t);
+    writeFiles(root, {
+      ...PYTHON_PACKAGE,
+      "package.json": JSON.stringify({ name: "app", type: "module", scripts: { test: "node --test" } }),
+      "src/format.js": "export function format(value) {\n  if (value < 0) return 'negative';\n  return String(value);\n}\n"
+    });
+
+    const entries = (changedPaths) => auditDetectedProjects(root, { changedPaths }).audits.map((entry) => [entry.projectId, entry.adapterId]);
+    const full = entries(undefined);
+
+    assert.deepEqual(full, [[".#javascript", "javascript"], [".#python", "python"]]);
+    for (const changedPaths of [["src/format.js"], ["slugs/slug.py"], ["README.md"]]) {
+      assert.deepEqual(entries(changedPaths), full, `changedPaths ${changedPaths}`);
+    }
+    // A Python package whose package.json only registers it with a task runner stays Python-only when no Python file changed.
+    const member = tempRoot(t);
+    writeFiles(member, { ...PYTHON_PACKAGE, "package.json": JSON.stringify({ name: "@x/slugs", private: true }) });
+    assert.deepEqual(auditDetectedProjects(member, { changedPaths: ["package.json"] }).audits.map((entry) => [entry.projectId, entry.adapterId]), [[".", "python"]]);
+  });
+
+  it("keeps a blocked audit without targets beside an audit with targets", (t) => {
+    const root = tempRoot(t);
+    writeFiles(root, {
+      "Gemfile": "source \"https://rubygems.org\"\ngem \"rails\"\n",
+      "config/application.rb": "require \"rails/all\"\nmodule Shop\n  class Application < Rails::Application\n  end\nend\n",
+      "app/models/user.rb": "class User < ApplicationRecord\n  def admin?\n    role == \"admin\"\n  end\nend\n",
+      "test/models/user_test.rb": "require \"test_helper\"\nclass UserTest < ActiveSupport::TestCase\n  test \"admin\" do\n    assert User.new(role: \"admin\").admin?\n  end\nend\n",
+      "package.json": JSON.stringify({ name: "shop", type: "module", scripts: { test: "node --test" } }),
+      "app/javascript/application.js": "export function greet(name) {\n  if (!name) return 'hi';\n  return `hi ${name}`;\n}\n"
+    });
+
+    const result = auditDetectedProjects(root);
+    const ruby = result.audits.find((entry) => entry.adapterId === "ruby");
+
+    assert.ok(ruby, "the blocked Ruby audit is kept");
+    assert.equal(ruby.projectId, ".#ruby");
+    assert.ok(ruby.audit.profile.blockers.length > 0);
+    assert.ok(result.audits.some((entry) => entry.projectId === ".#javascript"));
+  });
+
+  it("carries each adapter's entry id into derived findings", (t) => {
+    const root = tempRoot(t);
+    writeFiles(root, {
+      ...PYTHON_PACKAGE,
+      "package.json": JSON.stringify({ name: "app", type: "module", scripts: { test: "node --test" } }),
+      "src/format.js": "export function format(value) {\n  if (value < 0) return 'negative';\n  return String(value);\n}\n"
+    });
+
+    const findings = createProjectFindings(auditDetectedProjects(root));
+    const projectIds = new Set(findings.findings.map((finding) => finding.projectId));
+
+    assert.deepEqual([...projectIds].sort(), [".#javascript", ".#python"]);
+    assert.equal(new Set(findings.findings.map((finding) => finding.id)).size, findings.findings.length, "finding ids stay unique");
   });
 
   it("keeps the first adapter's audit when no matching adapter finds sources", (t) => {

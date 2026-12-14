@@ -51,7 +51,7 @@ node ./src/cli/index.js audit-projects ./examples/polyglot-workspace --format js
 
 This emits `project-audits/v1`.
 
-For every supported project root, the matching adapter produces a normal audit artifact; a root whose markers match several adapters is audited by each adapter that finds sources there. Unsupported project roots are reported separately with their ecosystem and language labels, adapter match evidence, and support status reason.
+For every supported project root, the matching adapter produces a normal audit artifact; a root whose markers match several adapters is audited by each adapter whose languages have source files there. Unsupported project roots are reported separately with their ecosystem and language labels, adapter match evidence, and support status reason.
 
 The current runtime audits JavaScript and TypeScript project roots through the supported `javascript` adapter, Python package roots through the supported `python` adapter, Swift Package Manager, Apple Xcode, and Swift Bazel roots through the supported `swift` adapter, and conventional Kotlin/JVM Gradle or Maven module roots through the supported `kotlin` adapter.
 JavaScript and TypeScript share one adapter domain. Java and Kotlin share one bounded JVM adapter domain. Swift and Objective-C remain inside one Apple project root when they share Xcode metadata, while each supported classification and evidence promise remains limited by its alpha matrix.
