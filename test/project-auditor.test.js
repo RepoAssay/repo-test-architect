@@ -683,3 +683,108 @@ dependencies = ["fastapi", "pytest"]
     );
   });
 });
+
+describe("project auditor: roots that several adapters match (#358)", () => {
+  function writeFiles(root, files) {
+    for (const [name, content] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+      fs.writeFileSync(path.join(root, name), content);
+    }
+  }
+
+  function tempRoot(t) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-mixed-root-"));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    return root;
+  }
+
+  const PYTHON_PACKAGE = {
+    "pyproject.toml": "[project]\nname = \"slugs\"\nversion = \"0.1.0\"\n\n[tool.pytest.ini_options]\ntestpaths = [\"tests\"]\n",
+    "slugs/__init__.py": "",
+    "slugs/slug.py": "def slug(value):\n    if not value:\n        raise ValueError('empty')\n    return value.lower()\n",
+    "tests/test_slug.py": "from slugs.slug import slug\n\ndef test_slug():\n    assert slug('A') == 'a'\n"
+  };
+
+  it("audits a root with sources of both languages once per adapter", (t) => {
+    const root = tempRoot(t);
+    writeFiles(root, {
+      ...PYTHON_PACKAGE,
+      "package.json": JSON.stringify({ name: "app", type: "module", scripts: { test: "node --test" } }),
+      "src/format.js": "export function format(value) {\n  if (value < 0) return 'negative';\n  return String(value);\n}\n",
+      "test/format.test.js": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { format } from \"../src/format.js\";\n\ntest(\"format\", () => assert.equal(format(1), \"1\"));\n"
+    });
+
+    const result = auditDetectedProjects(root);
+
+    assert.deepEqual(result.audits.map((entry) => [entry.projectId, entry.projectRoot, entry.adapterId]), [
+      [".#javascript", ".", "javascript"],
+      [".#python", ".", "python"]
+    ]);
+    assert.deepEqual(result.summary, { projectCount: 1, auditedProjectCount: 2, skippedProjectCount: 0, failedProjectCount: 0 });
+    assert.ok(result.audits[1].audit.coveredButRisky.some((target) => target.path === "slugs/slug.py"));
+    assert.ok(result.audits[0].audit.coveredButRisky.some((target) => target.path === "src/format.js"));
+  });
+
+  it("drops the audit of an adapter that finds no sources and keeps the detected id", (t) => {
+    const root = tempRoot(t);
+    // A package.json that only registers a Python package with a task runner, as in PostHog's uv members.
+    writeFiles(root, { ...PYTHON_PACKAGE, "package.json": JSON.stringify({ name: "@x/slugs", private: true, scripts: { "backend:test": "pytest tests" } }) });
+
+    const result = auditDetectedProjects(root);
+
+    assert.deepEqual(result.audits.map((entry) => [entry.projectId, entry.adapterId]), [[".", "python"]]);
+    assert.deepEqual(result.audits[0].audit.coveredButRisky.map((target) => target.path), ["slugs/slug.py"]);
+  });
+
+  it("keeps the first adapter's audit when no matching adapter finds sources", (t) => {
+    const root = tempRoot(t);
+    writeFiles(root, { "package.json": JSON.stringify({ name: "empty" }), "pyproject.toml": "[project]\nname = \"empty\"\n" });
+
+    const result = auditDetectedProjects(root);
+
+    assert.deepEqual(result.audits.map((entry) => [entry.projectId, entry.adapterId]), [[".", "javascript"]]);
+  });
+
+  it("identifies an audit and a failure on the same root by adapter", async (t) => {
+    const root = tempRoot(t);
+    writeFiles(root, {
+      ...PYTHON_PACKAGE,
+      "package.json": JSON.stringify({ name: "app", type: "module", scripts: { test: "node --test" } }),
+      "src/format.js": "export function format(value) {\n  return String(value);\n}\n"
+    });
+    const { adapters } = await import("../src/core/adapter-registry.js");
+    const javascript = adapters.find((adapter) => adapter.id === "javascript");
+    t.mock.method(javascript, "audit", () => {
+      throw new TypeError("adapter defect");
+    });
+
+    const result = auditDetectedProjects(root);
+
+    assert.deepEqual(result.audits.map((entry) => [entry.projectId, entry.adapterId]), [[".#python", "python"]]);
+    assert.deepEqual(result.failedProjects.map((entry) => [entry.projectId, entry.adapterId, entry.errorName]), [[".#javascript", "javascript", "TypeError"]]);
+  });
+
+  it("lists every matching adapter of a nested root to the enclosing audit", (t) => {
+    const root = tempRoot(t);
+    writeFiles(root, {
+      "pyproject.toml": "[project]\nname = \"outer\"\n",
+      "outer/__init__.py": "",
+      "outer/core.py": "def run(value):\n    if value:\n        return 1\n    return 0\n",
+      "packages/slugs/package.json": JSON.stringify({ name: "@x/slugs", private: true }),
+      "packages/slugs/pyproject.toml": "[project]\nname = \"slugs\"\n"
+    });
+    const seen = [];
+    return import("../src/core/adapter-registry.js").then(({ adapters }) => {
+      const python = adapters.find((adapter) => adapter.id === "python");
+      const realAudit = python.audit;
+      t.mock.method(python, "audit", (auditRoot, options) => {
+        if (auditRoot === root) seen.push(options.nestedProjects.map((project) => `${project.root}:${project.adapterId}`));
+        return realAudit(auditRoot, options);
+      });
+
+      auditDetectedProjects(root);
+
+      assert.deepEqual(seen, [["packages/slugs:javascript", "packages/slugs:python"]]);
+    });
+  });
+});

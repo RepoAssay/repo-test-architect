@@ -78,8 +78,6 @@ export function auditDetectedProjects(repoRoot, options = {}) {
       continue;
     }
 
-    const adapterId = project.adapterIds[0];
-    const adapter = getAdapter(adapterId);
     const projectRoot = path.resolve(detection.root, project.root);
     const auditOptions = {
       changedPaths: selectProjectChangedPaths(detection.root, project.root, options.changedPaths),
@@ -91,24 +89,36 @@ export function auditDetectedProjects(repoRoot, options = {}) {
       // not listed, so nothing is dropped without a replacement audit.
       nestedProjects: collectNestedProjects(detection.projects, project)
     };
-    let audit;
+    // A root with markers for several adapters is audited by each of them (#358): a Django
+    // application with a root package.json, or a maturin crate with a pyproject.toml, holds
+    // sources of both languages, and auditing only the first match in registry order dropped one.
+    const rootAudits = [];
+    const rootFailures = [];
 
-    try {
-      audit = adapter.audit(projectRoot, auditOptions);
-    } catch (error) {
-      if (isInvalidOptionError(error)) throw error;
-      // Programmer errors such as TypeError are contained too: one adapter defect should not hide
-      // every other project's results. errorName keeps such defects visible in the artifact.
-      failedProjects.push(describeFailedProject(project, adapterId, error));
-      continue;
+    for (const adapterId of project.adapterIds) {
+      try {
+        rootAudits.push({ adapterId, audit: getAdapter(adapterId).audit(projectRoot, auditOptions) });
+      } catch (error) {
+        if (isInvalidOptionError(error)) throw error;
+        // Programmer errors such as TypeError are contained too: one adapter defect should not hide
+        // every other project's results. errorName keeps such defects visible in the artifact.
+        rootFailures.push(describeFailedProject(project, adapterId, error));
+      }
     }
 
-    audits.push({
-      projectId: project.id,
-      projectRoot: project.root,
-      adapterId,
-      audit
-    });
+    const keptAudits = selectRootAudits(rootAudits);
+    const entryCount = keptAudits.length + rootFailures.length;
+    for (const { adapterId, audit } of keptAudits) {
+      audits.push({
+        projectId: formatProjectAuditId(project.id, adapterId, entryCount),
+        projectRoot: project.root,
+        adapterId,
+        audit
+      });
+    }
+    for (const failure of rootFailures) {
+      failedProjects.push({ ...failure, projectId: formatProjectAuditId(project.id, failure.adapterId, entryCount) });
+    }
   }
 
   linkCrossProjectTestEvidence(audits);
@@ -126,6 +136,32 @@ export function auditDetectedProjects(repoRoot, options = {}) {
     skippedProjects,
     failedProjects: sortFailedProjects(failedProjects)
   };
+}
+
+/**
+ * On a root that several adapters match, an adapter whose audit has no targets at all (nothing
+ * untested, covered or skipped) found no sources of its language there: a package.json that only
+ * registers a Python package with a task runner, for example. Such audits are dropped so that they
+ * add no profile, blocker or missing-framework finding; when no adapter has targets, the first
+ * audit in registry order is kept, as before multi-adapter roots were audited.
+ * @param {Array<{ adapterId: string, audit: any }>} rootAudits
+ */
+function selectRootAudits(rootAudits) {
+  if (rootAudits.length <= 1) return rootAudits;
+  const withTargets = rootAudits.filter(({ audit }) => hasAuditTargets(audit));
+  return withTargets.length > 0 ? withTargets : rootAudits.slice(0, 1);
+}
+
+function hasAuditTargets(audit) {
+  return ["untestedCandidates", "coveredButRisky", "skipped"].some((key) => Array.isArray(audit?.[key]) && audit[key].length > 0);
+}
+
+/**
+ * A root keeps its detected id while it has one audit entry (audit or failure), so single-adapter
+ * artifacts are unchanged; with several, each entry is identified as `<root>#<adapterId>`.
+ */
+function formatProjectAuditId(projectId, adapterId, entryCount) {
+  return entryCount > 1 ? `${projectId}#${adapterId}` : projectId;
 }
 
 /**
@@ -231,11 +267,11 @@ function normalizeProjectRootKey(root) {
 function collectNestedProjects(projects, project) {
   return projects
     .filter((candidate) => candidate.root !== project.root && candidate.adapterIds.length > 0 && isInsideProject(project.root, candidate.root))
-    .map((candidate) => ({
+    .flatMap((candidate) => candidate.adapterIds.map((adapterId) => ({
       root: toProjectRelativePath(project.root, candidate.root),
-      adapterId: candidate.adapterIds[0],
+      adapterId,
       markerFiles: [...candidate.markerFiles]
-    }));
+    })));
 }
 
 function selectProjectChangedPaths(repoRoot, projectRoot, changedPaths) {

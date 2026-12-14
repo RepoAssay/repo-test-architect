@@ -491,6 +491,8 @@ node ./src/cli/index.js audit-projects ./examples/polyglot-workspace --format js
 ```
 
 This artifact runs the matching adapter for each supported detected project root and reports unsupported project roots separately with their ecosystems, languages, adapter match evidence, and support status reason.
+
+A root whose markers match several adapters (a `package.json` beside a `pyproject.toml`, or a `Cargo.toml` beside a maturin `pyproject.toml`) is audited by each of them. An adapter whose audit has no targets at all (nothing untested, covered or skipped) found no sources of its language there and is dropped; when no adapter has targets, the first match in registry order is kept. A root with one entry, audit or failure, keeps its detected `projectId`; a root with several identifies each as `<projectRoot>#<adapterId>`, and `projectRoot` stays the detected root. `summary.auditedProjectCount` counts audit entries, so it can exceed `summary.projectCount` on such roots. Artifacts written before 1.6.0 audited only the first matching adapter and remain valid.
 It does not yet merge or rank findings across projects; that belongs in a later core merge layer.
 
 ### Failed Projects
