@@ -38,7 +38,6 @@ These are starting points, not pins. A hunt pass verifies the current layout, re
 | --- | --- | --- |
 | Swift | `Dimillian/IceCubesApp` | an Xcode application built from many local Swift packages, the #309, #310 and #318 shape; `signalapp/Signal-iOS` as the heavier second case |
 | Kotlin/JVM | `android/nowinandroid` | a multi-module Android application with convention plugins, build variants, `androidTest` and computed Gradle includes, the #315 and #316 shape |
-| Python | `PostHog/posthog` | `91bf421c3992a75773e7b2a5194978f76b57fa22` | [PostHog hunt](python-posthog-validation-hunt-report.md) | in progress: one core issue (#358 mixed-marker roots audited by the first adapter only), five Python adapter issues (#360, #361, #362, #363, #365) and two JavaScript issues found on the way (#359 crash, #364 performance); not pinned |
 | JavaScript/TypeScript | `calcom/cal.com` | a Turborepo monorepo with web applications, shared packages and several test runners |
 | Python | `PostHog/posthog` | a Django application with plugin packages and mixed pytest layouts |
 | Go | `mattermost/mattermost` | a server with a web application, plugins and several modules in one repository |
@@ -69,6 +68,7 @@ A product monorepo is pinned as a whole: the case declares `measurement: "reposi
 | JavaScript/TypeScript | `calcom/cal.com` | `ef7954d16ab50882ca2f263c551537115b8a8bb1` | [cal.com hunt](javascript-calcom-validation-hunt-report.md) | three adapter issues (#329, #330, #331), fixed in #344 and #345; pinned as `javascript-calcom` with a repository-scan measurement (119 projects, 1,041 / 375 / 1,740 targets, 581 evidence relationships, 8,351 ms median); `product-monorepo` is required for the JavaScript/TypeScript adapter |
 | Swift | `Dimillian/IceCubesApp` | `98098b9c4b5928f89f338203193c2bf40ab7f38c` | [Ice Cubes hunt](swift-icecubes-validation-hunt-report.md) | one adapter issue (#338 cross-package evidence linked on type mentions), fixed in #339; pinned as `swift-icecubesapp` with a repository-scan measurement (14 projects, 139 / 24 / 232 targets, 40 evidence relationships local and cross-package, 323 ms median over five scans); `product-monorepo` is now required for the Swift adapter |
 | Kotlin/JVM | `android/nowinandroid` | `2982e63cb691ad49cd009aab43dc206fee6699c2` | [Now in Android hunt](kotlin-nowinandroid-validation-hunt-report.md) | three adapter issues (#336, #337, #341), fixed in #346 and #347 (and #353 for a regression the pin review found); pinned as `kotlin-nowinandroid` with a repository-scan measurement (2 projects, 38 / 36 / 171 targets, 55 evidence relationships, 279 ms median); `product-monorepo` is required for the Kotlin/JVM adapter |
+| Python | `PostHog/posthog` | `91bf421c3992a75773e7b2a5194978f76b57fa22` | [PostHog hunt](python-posthog-validation-hunt-report.md) | in progress: one core issue (#358 mixed-marker roots audited by the first adapter only), five Python adapter issues (#360, #361, #362, #363, #365) and two JavaScript issues found on the way (#359 crash, #364 performance); not pinned |
 
 ## Order
 
