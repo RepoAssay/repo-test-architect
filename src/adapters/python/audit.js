@@ -966,6 +966,10 @@ function isTestFile(currentPath, pytestDiscovery = EMPTY_PYTEST_DISCOVERY) {
   const normalized = normalizePath(currentPath);
   const fileName = fileNameOf(normalized);
   if (pytestDiscovery.hasDiscoveryRules) return isConfiguredPytestTestFile(normalized, pytestDiscovery);
+  // A pytest configuration without testpaths or python_files collects its default file names
+  // anywhere under the rootdir, so colocated test_*.py modules beside their sources are tests (#362).
+  if (pytestDiscovery.configPath !== undefined && normalized.endsWith(".py") &&
+    DEFAULT_PYTEST_PYTHON_FILES.some((pattern) => staticGlobMatches(fileName, pattern))) return true;
   return fileName === "tests.py" || (isInTestsDirectory(normalized) && (fileName.startsWith("test_") || fileName.endsWith("_test.py")));
 }
 
