@@ -2149,7 +2149,9 @@ describe("Python application source scope (#361)", () => {
   for (const [label, files] of [
     ["setup.py", { "uv.lock": "", "setup.py": "from setuptools import setup\nsetup(name='shop')\n" }],
     ["setup.cfg", { "manage.py": "import os\n", "setup.cfg": "[metadata]\nname = shop\n" }],
-    ["[tool.uv] package = true", { "uv.lock": "", "pyproject.toml": "[project]\nname = \"shop\"\nversion = \"0.0.0\"\ndependencies = [\"pytest\"]\n\n[tool.uv]\npackage = true\n" }]
+    ["[tool.uv] package = true", { "uv.lock": "", "pyproject.toml": "[project]\nname = \"shop\"\nversion = \"0.0.0\"\ndependencies = [\"pytest\"]\n\n[tool.uv]\npackage = true\n" }],
+    ["[tool.uv] package = true with a comment", { "uv.lock": "", "pyproject.toml": "[project]\nname = \"shop\"\nversion = \"0.0.0\"\ndependencies = [\"pytest\"]\n\n[tool.uv]\npackage = true  # build the wheel\n" }],
+    ["a dotted build-system key", { "uv.lock": "", "pyproject.toml": "build-system.requires = [\"hatchling\"]\nbuild-system.build-backend = \"hatchling.build\"\n\n[project]\nname = \"shop\"\nversion = \"0.0.0\"\ndependencies = [\"pytest\"]\n" }]
   ]) {
     it(`treats a project with ${label} as buildable and keeps the name-matched package`, (t) => {
       const audit = auditPythonRepo(writeApp(t, files));

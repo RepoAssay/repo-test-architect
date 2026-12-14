@@ -824,7 +824,7 @@ function detectOwnedSourceLayout(files) {
 function isPythonApplication(pyproject, paths) {
   if (hasStaticConfigSection(pyproject, "build-system") || /^\s*build-system\s*\./m.test(pyproject)) return false;
   if (paths.includes("setup.py") || paths.includes("setup.cfg")) return false;
-  if (/^\s*true\s*$/i.test(extractStaticSectionSetting(pyproject, ["tool.uv"], "package") ?? "")) return false;
+  if (/^\s*true\s*$/i.test((extractStaticSectionSetting(pyproject, ["tool.uv"], "package") ?? "").replace(/#.*$/, ""))) return false;
   return paths.includes("manage.py") || paths.includes("uv.lock");
 }
 
