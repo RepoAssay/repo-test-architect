@@ -729,7 +729,13 @@ describe("project auditor: roots that several adapters match (#358)", () => {
   it("drops the audit of an adapter that finds no sources and keeps the detected id", (t) => {
     const root = tempRoot(t);
     // A package.json that only registers a Python package with a task runner, as in PostHog's uv members.
-    writeFiles(root, { ...PYTHON_PACKAGE, "package.json": JSON.stringify({ name: "@x/slugs", private: true, scripts: { "backend:test": "pytest tests" } }) });
+    writeFiles(root, {
+      ...PYTHON_PACKAGE,
+      "package.json": JSON.stringify({ name: "@x/slugs", private: true, scripts: { "backend:test": "pytest tests" } }),
+      // Tooling configuration is not a JavaScript source.
+      "eslint.config.mjs": "export default [];\n",
+      ".prettierrc.cjs": "module.exports = {};\n"
+    });
 
     const result = auditDetectedProjects(root);
 

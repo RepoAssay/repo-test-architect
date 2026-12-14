@@ -1,5 +1,6 @@
 import path from "node:path";
 import { normalizeGoTarget } from "../adapters/go/audit.js";
+import { isJavaScriptConfigBasename } from "../adapters/javascript/audit.js";
 import { getAdapter } from "./adapter-registry.js";
 import { InvalidOptionError } from "./invalid-option-error.js";
 import { detectProjects } from "./project-detector.js";
@@ -141,7 +142,8 @@ export function auditDetectedProjects(repoRoot, options = {}) {
 
 /**
  * On a root that several adapters match, an adapter owns the root when the root holds at least one
- * source file of the adapter's languages outside nested projects. Audits of adapters that own
+ * source file of the adapter's languages outside nested projects (JavaScript tooling configuration
+ * files do not count). Audits of adapters that own
  * nothing there (a package.json that only registers a Python package with a task runner, for
  * example) are dropped, so that they add no profile, generic blocker or missing-framework finding.
  * When no adapter owns the root, the first audit in registry order is kept, as before such roots
@@ -153,8 +155,10 @@ export function auditDetectedProjects(repoRoot, options = {}) {
  */
 function selectRootAudits(rootAudits, absoluteProjectRoot, nestedProjectRoots) {
   if (rootAudits.length <= 1) return rootAudits;
+  // Tooling configuration (eslint.config.mjs beside a Python package) is not a JavaScript source.
   const owning = rootAudits.filter(({ adapterId }) =>
-    hasProjectSourceFile(absoluteProjectRoot, nestedProjectRoots, getAdapter(adapterId).languages ?? []));
+    hasProjectSourceFile(absoluteProjectRoot, nestedProjectRoots, getAdapter(adapterId).languages ?? [],
+      adapterId === "javascript" ? isJavaScriptConfigBasename : undefined));
   return owning.length > 0 ? owning : rootAudits.slice(0, 1);
 }
 
