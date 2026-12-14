@@ -2237,6 +2237,66 @@ describe("colocated pytest modules (#362)", () => {
     });
   }
 
+  it("keeps pytest as the runner for a colocated *_test.py module", (t) => {
+    const audit = writeProject(t, {
+      "pytest.ini": "[pytest]\naddopts = -q\n",
+      "shop/test_discount.py": "import os\n",
+      "shop/discount_test.py": "from shop.discount import discount\n\ndef test_half():\n    assert discount(10, 'HALF') == 5\n"
+    });
+
+    assert.deepEqual(audit.profile.testFrameworks, ["pytest"]);
+    assert.deepEqual(audit.coveredButRisky.find((target) => target.path === "shop/discount.py")?.existingTestPaths, ["shop/discount_test.py"]);
+  });
+
+  it("keeps the pytest command for a Django project whose colocated test is a pytest function", (t) => {
+    const audit = writeProject(t, {
+      "requirements.txt": "django\npytest\n",
+      "manage.py": "import os\nos.environ.setdefault('DJANGO_SETTINGS_MODULE', 'shop.settings')\n",
+      "pytest.ini": "[pytest]\naddopts = -q\n",
+      "shop/test_discount.py": "import os\n",
+      "shop/discount_test.py": "from shop.discount import discount\n\ndef test_half():\n    assert discount(10, 'HALF') == 5\n"
+    });
+
+    assert.equal(audit.profile.testCommand, "pytest");
+    assert.ok(!audit.profile.testFrameworks.includes("unittest"));
+  });
+
+  it("keeps a module named like a test that defines no test as a source", (t) => {
+    const audit = writeProject(t, {
+      "pytest.ini": "[pytest]\naddopts = -q\n",
+      "shop/test_mode.py": "def enabled(flags):\n    if 'test' in flags:\n        return True\n    return False\n"
+    });
+
+    assert.ok(targetPaths(audit).includes("shop/test_mode.py"));
+    assert.ok(audit.coveredButRisky.some((target) => target.path === "shop/discount.py"));
+  });
+
+  it("applies an inherited ancestor pytest configuration without discovery rules", (t) => {
+    const repositoryRoot = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-colocated-inherited-"));
+    t.after(() => fs.rmSync(repositoryRoot, { recursive: true, force: true }));
+    const root = path.join(repositoryRoot, "services", "shop");
+    fs.writeFileSync(path.join(repositoryRoot, "pytest.ini"), "[pytest]\naddopts = -q\n");
+    for (const [name, content] of Object.entries({
+      "pyproject.toml": "[project]\nname = \"shop\"\ndependencies = [\"pytest\"]\n",
+      "shop/__init__.py": "",
+      "shop/discount.py": "def discount(amount, code):\n    if code:\n        return amount / 2\n    return amount\n",
+      "shop/test_discount.py": "from shop.discount import discount\n\ndef test_half():\n    assert discount(10, 'HALF') == 5\n"
+    })) {
+      fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+      fs.writeFileSync(path.join(root, name), content);
+    }
+
+    const audit = auditPythonRepo(root, { repositoryRoot });
+
+    assert.deepEqual(audit.coveredButRisky.find((target) => target.path === "shop/discount.py")?.existingTestPaths, ["shop/test_discount.py"]);
+  });
+
+  it("follows declared testpaths that leave a colocated module out", (t) => {
+    const audit = writeProject(t, { "pytest.ini": "[pytest]\ntestpaths = tests\n" });
+
+    assert.ok(targetPaths(audit).includes("shop/test_discount.py"));
+  });
+
   it("keeps the test-directory rule without a pytest configuration", (t) => {
     const audit = writeProject(t, {});
 
