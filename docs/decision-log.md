@@ -1101,3 +1101,11 @@ Decision: the Python adapter skips database migrations with the kind `migration`
 Rationale: on PostHog (#325) 161 of the root's 621 untested candidates were `posthog/migrations/*.py` (223 counting the ClickHouse and other migration directories), and a migration was the first-ranked untested candidate. Migrations are generated or one-shot schema and data changes that are verified by migration tests, migration checks in CI or the deployment pipeline, not unit tested file by file; ranking them pushes real candidates down. Helper modules inside `migrations/` and look-alikes outside such directories stay audited.
 
 Revisit when: a migration framework uses another shape (yoyo, Peewee migrate, raw SQL runners), or a project keeps substantial reusable logic inside migration modules.
+
+### 2026-12-14: Inherited pytest configuration needs a test to collect
+
+Decision: the Python adapter adds a repository-owned ancestor pytest configuration to a project's framework evidence only when pytest would collect a test in the project with that configuration: a module matching its `python_files` (or the defaults `test_*.py`, `*_test.py`) inside its `testpaths` (or anywhere) that defines a test function or `Test` class. Django's `tests.py` and test-named modules without tests do not count. An inherited configuration that already carries a blocker (testpaths that cannot be bounded to the project) keeps its evidence, so that blocker is not replaced by a false missing-framework one. A project without tests below a repository-wide `pytest.ini` no longer gets `pytest` as framework and command; it reports its missing test infrastructure like any project without tests (#365).
+
+Rationale: on PostHog (#325) `rust/hogql/parser`, a maturin crate with one helper script and no Python tests, inherited the root `pytest.ini` and reported `testCommand: "pytest"`; pytest would collect nothing there and exit with status 5. A command that cannot run a test is not a verification command. Projects with tests keep the inherited configuration, so `rust/deltalite/python`, `tools/hogli` and `services/stripe-mock` are unchanged.
+
+Revisit when: a project's tests are collected only through `testpaths` that point outside it, or the Python adapter moves missing test infrastructure from blockers to diagnostics as the JavaScript, Swift and Kotlin adapters did (#312).
