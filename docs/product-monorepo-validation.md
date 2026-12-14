@@ -38,6 +38,7 @@ These are starting points, not pins. A hunt pass verifies the current layout, re
 | --- | --- | --- |
 | Swift | `Dimillian/IceCubesApp` | an Xcode application built from many local Swift packages, the #309, #310 and #318 shape; `signalapp/Signal-iOS` as the heavier second case |
 | Kotlin/JVM | `android/nowinandroid` | a multi-module Android application with convention plugins, build variants, `androidTest` and computed Gradle includes, the #315 and #316 shape |
+| Python | `PostHog/posthog` | `91bf421c3992a75773e7b2a5194978f76b57fa22` | [PostHog hunt](python-posthog-validation-hunt-report.md) | in progress: one core issue (#358 mixed-marker roots audited by the first adapter only), five Python adapter issues (#360, #361, #362, #363, #365) and two JavaScript issues found on the way (#359 crash, #364 performance); not pinned |
 | JavaScript/TypeScript | `calcom/cal.com` | a Turborepo monorepo with web applications, shared packages and several test runners |
 | Python | `PostHog/posthog` | a Django application with plugin packages and mixed pytest layouts |
 | Go | `mattermost/mattermost` | a server with a web application, plugins and several modules in one repository |
