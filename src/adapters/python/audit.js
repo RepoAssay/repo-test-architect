@@ -759,19 +759,27 @@ function recommended(kind, signals, risk, testability, testLevel, riskReductionS
 }
 
 /**
- * Django migrations (`class Migration(migrations.Migration)`), migrations that assign a module-level
- * `operations` (infi.clickhouse_orm, as PostHog's ClickHouse migrations do, as a list, a conditional
- * tuple or an annotated list) inside a `migrations/` package, and Alembic revision files in a
- * `versions/` directory (#363).
+ * Database migrations (#363), read from code with comments and strings masked, so a migration
+ * template held in a string (Django's own MigrationWriter) is not one:
+ * - inside a `migrations/` package, a module-level `class Migration(...)` (Django, any bases) or a
+ *   module-level `operations` assignment (infi.clickhouse_orm, as PostHog's ClickHouse migrations do,
+ *   as a list, a conditional tuple or an annotated list), and an Alembic `env.py` that uses
+ *   `alembic.context`;
+ * - below a `versions/` directory (Alembic, including recursive version locations), a module-level
+ *   `revision` and `down_revision`.
  */
 function isDatabaseMigration(currentPath, content) {
   const segments = currentPath.split("/");
   const fileName = segments.at(-1);
   if (fileName === "__init__.py") return false;
   const directories = segments.slice(0, -1);
-  if (directories.includes("migrations") &&
-    (/^class\s+Migration\s*\(\s*(?:[\w.]+\.)?Migration\s*\)/m.test(content) || /^operations\s*(?::[^=\n]+)?=/m.test(content))) return true;
-  return directories.at(-1) === "versions" && /^revision\s*[:=]/m.test(content) && /^down_revision\s*[:=]/m.test(content);
+  const inMigrations = directories.includes("migrations");
+  const inVersions = directories.includes("versions");
+  if (!inMigrations && !inVersions) return false;
+  const code = maskPythonCommentsAndStrings(content);
+  if (inMigrations && (/^class\s+Migration\s*\(/m.test(code) || /^operations\s*(?::[^=\n]+)?=/m.test(code))) return true;
+  if (inMigrations && fileName === "env.py" && /^from\s+alembic\s+import\s+[^\n]*\bcontext\b/m.test(code)) return true;
+  return inVersions && /^revision\s*[:=]/m.test(code) && /^down_revision\s*[:=]/m.test(code);
 }
 
 function skipped(kind, signals, riskReductionScore, maintenanceCost, skipReason, preferredCoveragePath) {

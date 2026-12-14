@@ -2337,10 +2337,18 @@ describe("database migrations (#363)", () => {
       "shop/clickhouse/migrations/0050_channels.py": "from shop.clickhouse.tools import run_sql\n\noperations = [\n    run_sql('CREATE TABLE channels'),\n]\n",
       "shop/clickhouse/migrations/0061_ttl.py": "from django.conf import settings\nfrom shop.clickhouse.tools import run_sql\n\noperations = (\n    [run_sql('ALTER TABLE heatmaps')]\n    if not settings.TEST\n    else []\n)\n",
       "shop/clickhouse/migrations/0101_rates.py": "from shop.clickhouse.tools import run_sql\n\noperations: list = [run_sql('CREATE TABLE rates')]\n",
+      "shop/migrations/0003_mixin.py": `from django.db import migrations\nfrom shop.mixins import Mixin\n\n\ndef forwards(apps, schema_editor):\n${BRANCHING}\n\nclass Migration(migrations.Migration, Mixin):\n    operations = [migrations.RunPython(forwards)]\n`,
+      "shop/migrations/0004_non_atomic.py": `from shop.db import NonAtomicMigration\n\n\ndef forwards(apps, schema_editor):\n${BRANCHING}\n\nclass Migration(\n    NonAtomicMigration,\n):\n    operations = []\n`,
+      "shop/alembic/versions/2026/9b1c_add_refunds.py": `revision = "9b1c"\ndown_revision: str | None = "3f2a"\n\n\ndef upgrade(value=None):\n${BRANCHING}`,
+      "shop/migrations/env.py": `from alembic import context\n\n\ndef run_migrations(value=None):\n    if context.is_offline_mode():\n        return 1\n    return 0\n`,
       "shop/alembic/versions/3f2a_add_orders.py": `revision: str = "3f2a"\ndown_revision = None\n\n\ndef upgrade(value=None):\n${BRANCHING}`
     });
 
-    for (const migrationPath of ["shop/migrations/0002_backfill.py", "shop/clickhouse/migrations/0050_channels.py", "shop/clickhouse/migrations/0061_ttl.py", "shop/clickhouse/migrations/0101_rates.py", "shop/alembic/versions/3f2a_add_orders.py"]) {
+    for (const migrationPath of [
+      "shop/migrations/0002_backfill.py", "shop/migrations/0003_mixin.py", "shop/migrations/0004_non_atomic.py", "shop/migrations/env.py",
+      "shop/clickhouse/migrations/0050_channels.py", "shop/clickhouse/migrations/0061_ttl.py", "shop/clickhouse/migrations/0101_rates.py",
+      "shop/alembic/versions/3f2a_add_orders.py", "shop/alembic/versions/2026/9b1c_add_refunds.py"
+    ]) {
       assert.equal(kindOf(audit, migrationPath), "migration", migrationPath);
     }
     assert.ok(!audit.untestedCandidates.some((target) => target.path.includes("migrations/")));
@@ -2352,10 +2360,21 @@ describe("database migrations (#363)", () => {
     const audit = auditFiles(t, {
       "shop/migrations/helpers.py": `def batch_size(value):\n${BRANCHING}`,
       "shop/migration_tools.py": `operations = [1]\n\n\ndef run(value):\n${BRANCHING}`,
-      "shop/versions/current.py": `revision = "1"\n\n\ndef pick(value):\n${BRANCHING}`
+      "shop/versions/current.py": `revision = "1"\n\n\ndef pick(value):\n${BRANCHING}`,
+      // Django's own MigrationWriter keeps a migration template in a string.
+      "shop/migrations/writer.py": `MIGRATION_TEMPLATE = """\\
+from django.db import migrations
+
+class Migration(migrations.Migration):
+    operations = []
+"""
+
+
+def render(value):
+${BRANCHING}`
     });
 
-    for (const sourcePath of ["shop/migrations/helpers.py", "shop/migration_tools.py", "shop/versions/current.py"]) {
+    for (const sourcePath of ["shop/migrations/helpers.py", "shop/migration_tools.py", "shop/versions/current.py", "shop/migrations/writer.py"]) {
       assert.notEqual(kindOf(audit, sourcePath), "migration", sourcePath);
       assert.ok(audit.untestedCandidates.some((target) => target.path === sourcePath), `${sourcePath} stays a candidate`);
     }
