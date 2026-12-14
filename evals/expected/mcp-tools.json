@@ -1361,6 +1361,10 @@
             "type": "string",
             "description": "Project root relative to repoRoot as detected, such as . or packages/api."
           },
+          "adapterId": {
+            "type": "string",
+            "description": "Adapter of the audit to use when several adapters audit projectRoot (the review lists each as projectRoot#adapterId); optional otherwise."
+          },
           "changedPaths": {
             "type": "array",
             "description": "Optional repository-relative source paths to limit target selection.",
@@ -1475,6 +1479,10 @@
           "projectRoot": {
             "type": "string",
             "description": "Project root relative to repoRoot as detected, such as . or packages/api."
+          },
+          "adapterId": {
+            "type": "string",
+            "description": "Adapter of the audit to use when several adapters audit projectRoot (the review lists each as projectRoot#adapterId); optional otherwise."
           },
           "changedPaths": {
             "type": "array",
@@ -1699,6 +1707,10 @@
             "type": "string",
             "description": "Project root relative to repoRoot as detected, such as . or packages/api."
           },
+          "adapterId": {
+            "type": "string",
+            "description": "Adapter of the audit to use when several adapters audit projectRoot (the review lists each as projectRoot#adapterId); optional otherwise."
+          },
           "changedPaths": {
             "type": "array",
             "description": "Optional repository-relative source paths to limit target selection.",
@@ -1874,6 +1886,10 @@
             "type": "string",
             "description": "Project root relative to repoRoot as detected, such as . or packages/api."
           },
+          "adapterId": {
+            "type": "string",
+            "description": "Adapter of the audit to use when several adapters audit projectRoot (the review lists each as projectRoot#adapterId); optional otherwise."
+          },
           "changedPaths": {
             "type": "array",
             "description": "Optional repository-relative source paths to limit target selection.",
@@ -1976,6 +1992,10 @@
           "projectRoot": {
             "type": "string",
             "description": "Project root relative to repoRoot as detected, such as . or packages/api."
+          },
+          "adapterId": {
+            "type": "string",
+            "description": "Adapter of the audit to use when several adapters audit projectRoot (the review lists each as projectRoot#adapterId); optional otherwise."
           },
           "changedPaths": {
             "type": "array",

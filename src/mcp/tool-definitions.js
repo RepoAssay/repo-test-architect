@@ -344,7 +344,7 @@ function repositoryScanOptions(args) {
 }
 
 // Arguments that only make sense when the tool scans a repository itself.
-const scanOnlyArguments = ["changedPaths", "excludeProjectRoots", "goTarget", "swiftSchemes", "projectRoot"];
+const scanOnlyArguments = ["changedPaths", "excludeProjectRoots", "goTarget", "swiftSchemes", "projectRoot", "adapterId"];
 
 /**
  * Artifact-consuming tools accept either the saved artifact or repoRoot. Scanning again is deterministic
@@ -407,8 +407,29 @@ function resolveAudit(tool, args) {
       goTarget: optionalGoTarget(args.goTarget),
       swiftSchemes: optionalSwiftSchemes(args.swiftSchemes)
     });
-    const entry = projectAudits.audits.find((candidate) => normalizeProjectRoot(candidate.projectRoot) === projectRoot);
+    const adapterId = args.adapterId === undefined ? undefined : requireString(args.adapterId, "adapterId");
+    const rootEntries = projectAudits.audits.filter((candidate) => normalizeProjectRoot(candidate.projectRoot) === projectRoot);
+    const entries = rootEntries.filter((candidate) => adapterId === undefined || candidate.adapterId === adapterId);
 
+    if (entries.length === 0 && rootEntries.length > 0) {
+      // The root is audited, but not by the requested adapter; adapter ids are registry values.
+      throw new McpToolError(
+        "invalid-arguments",
+        `adapterId does not audit projectRoot; it is audited by ${rootEntries.map((candidate) => candidate.adapterId).join(", ")} for ${tool.name}.`,
+        { toolName: tool.name, argument: "adapterId" }
+      );
+    }
+
+    if (entries.length > 1) {
+      // Several adapters audit a root that carries markers for each (#358); adapter ids are registry values.
+      throw new McpToolError(
+        "invalid-arguments",
+        `projectRoot is audited by several adapters (${entries.map((candidate) => candidate.adapterId).join(", ")}); pass adapterId to select one for ${tool.name}.`,
+        { toolName: tool.name, argument: "adapterId" }
+      );
+    }
+
+    const entry = entries[0];
     if (!entry) {
       // The value is never echoed; it is repository-controlled text.
       throw new McpToolError(
@@ -492,6 +513,7 @@ function auditSourceProperties() {
     audit: { type: "object", description: "An audit/v1 artifact; or pass repoRoot plus projectRoot instead." },
     repoRoot: { type: "string", description: "Repository root to audit instead of passing audit; requires projectRoot." },
     projectRoot: { type: "string", description: "Project root relative to repoRoot as detected, such as . or packages/api." },
+    adapterId: { type: "string", description: "Adapter of the audit to use when several adapters audit projectRoot (the review lists each as projectRoot#adapterId); optional otherwise." },
     changedPaths: changedPathsProperty(),
     goTarget: goTargetSchema(),
     swiftSchemes: swiftSchemesSchema("Keys are detected project roots.")

@@ -2269,7 +2269,8 @@ final class CollectorTests: XCTestCase {
     fs.writeFileSync(path.join(packageRoot, "Package.swift"), "// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(\n    name: \"PricingKit\",\n    targets: [\n        .target(name: \"PricingKit\"),\n        .testTarget(name: \"PricingKitTests\", dependencies: [\"PricingKit\"])\n    ]\n)\n");
     fs.writeFileSync(path.join(packageRoot, "Sources", "PricingKit", "PriceCalculator.swift"), "public struct PriceCalculator {\n    public func discounted(_ price: Int, percent: Int) -> Int { price - price * percent / 100 }\n}\n");
     fs.writeFileSync(path.join(packageRoot, "Tests", "PricingKitTests", "PriceCalculatorTests.swift"), "import XCTest\n@testable import PricingKit\nfinal class PriceCalculatorTests: XCTestCase { func testDiscount() { XCTAssertEqual(PriceCalculator().discounted(100, percent: 10), 90) } }\n");
-    // A mixed package is audited by the JavaScript adapter first, so its Swift sources must stay here.
+    // A mixed package is audited by every matching adapter (#358); its JavaScript audit finds no sources and is
+    // dropped, and its Swift audit owns Money.swift, so the parent leaves it alone.
     fs.writeFileSync(path.join(mixedRoot, "package.json"), "{\n  \"name\": \"shared-types\",\n  \"version\": \"1.0.0\"\n}\n");
     fs.writeFileSync(path.join(mixedRoot, "Package.swift"), "// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: \"SharedTypes\", targets: [.target(name: \"SharedTypes\")])\n");
     fs.writeFileSync(path.join(mixedRoot, "Sources", "SharedTypes", "Money.swift"), "public struct Money {\n    public func add(_ other: Money, to total: Int) -> Int { total + 1 }\n}\n");
@@ -2306,20 +2307,22 @@ final class CollectorTests: XCTestCase {
     assert.deepEqual(nestedProjectsSeen, [[
       { root: "Packages/PricingKit", adapterId: "swift", markerFiles: ["Packages/PricingKit/Package.swift"] },
       { root: "Packages/SharedTypes", adapterId: "javascript", markerFiles: ["Packages/SharedTypes/Package.swift", "Packages/SharedTypes/package.json"] },
+      { root: "Packages/SharedTypes", adapterId: "swift", markerFiles: ["Packages/SharedTypes/Package.swift", "Packages/SharedTypes/package.json"] },
       { root: "Tests/CheckoutAppTests/Fixtures/FixturePackage", adapterId: "swift", markerFiles: ["Tests/CheckoutAppTests/Fixtures/FixturePackage/Package.swift"] }
     ]]);
     assert.deepEqual(projectAudits.audits.map((entry) => `${entry.projectRoot}:${entry.adapterId}`), [
       ".:swift",
       "Packages/PricingKit:swift",
-      "Packages/SharedTypes:javascript",
+      "Packages/SharedTypes:swift",
       "Tests/CheckoutAppTests/Fixtures/FixturePackage:swift"
     ]);
     const rootAudit = projectAudits.audits[0].audit;
     assert.deepEqual(targetPaths(rootAudit), [
       "CheckoutApp/Sources/CartService.swift",
-      "CheckoutApp/Sources/ReceiptCalculator.swift",
-      "Packages/SharedTypes/Sources/SharedTypes/Money.swift"
+      "CheckoutApp/Sources/ReceiptCalculator.swift"
     ]);
+    assert.deepEqual(targetPaths(projectAudits.audits[2].audit), ["Sources/SharedTypes/Money.swift"]);
+    assert.equal(projectAudits.audits[2].projectId, "Packages/SharedTypes");
     assert.equal(rootAudit.profile.testCommand, "xcodebuild test -project CheckoutApp.xcodeproj -scheme CheckoutApp");
     assert.deepEqual(rootAudit.profile.blockers, []);
     const receiptTotals = rootAudit.coveredButRisky.find((target) => target.path === "CheckoutApp/Sources/ReceiptCalculator.swift");

@@ -1,9 +1,11 @@
 import path from "node:path";
 import { normalizeGoTarget } from "../adapters/go/audit.js";
+import { isJavaScriptConfigBasename } from "../adapters/javascript/audit.js";
 import { getAdapter } from "./adapter-registry.js";
 import { InvalidOptionError } from "./invalid-option-error.js";
 import { detectProjects } from "./project-detector.js";
 import { describeFailedProject, sortFailedProjects } from "./project-failures.js";
+import { hasProjectSourceFile } from "./project-stats.js";
 
 /**
  * @typedef {object} ProjectAuditEntry
@@ -78,8 +80,6 @@ export function auditDetectedProjects(repoRoot, options = {}) {
       continue;
     }
 
-    const adapterId = project.adapterIds[0];
-    const adapter = getAdapter(adapterId);
     const projectRoot = path.resolve(detection.root, project.root);
     const auditOptions = {
       changedPaths: selectProjectChangedPaths(detection.root, project.root, options.changedPaths),
@@ -91,24 +91,36 @@ export function auditDetectedProjects(repoRoot, options = {}) {
       // not listed, so nothing is dropped without a replacement audit.
       nestedProjects: collectNestedProjects(detection.projects, project)
     };
-    let audit;
+    // A root with markers for several adapters is audited by each of them (#358): a Django
+    // application with a root package.json, or a maturin crate with a pyproject.toml, holds
+    // sources of both languages, and auditing only the first match in registry order dropped one.
+    const rootAudits = [];
+    const rootFailures = [];
 
-    try {
-      audit = adapter.audit(projectRoot, auditOptions);
-    } catch (error) {
-      if (isInvalidOptionError(error)) throw error;
-      // Programmer errors such as TypeError are contained too: one adapter defect should not hide
-      // every other project's results. errorName keeps such defects visible in the artifact.
-      failedProjects.push(describeFailedProject(project, adapterId, error));
-      continue;
+    for (const adapterId of project.adapterIds) {
+      try {
+        rootAudits.push({ adapterId, audit: getAdapter(adapterId).audit(projectRoot, auditOptions) });
+      } catch (error) {
+        if (isInvalidOptionError(error)) throw error;
+        // Programmer errors such as TypeError are contained too: one adapter defect should not hide
+        // every other project's results. errorName keeps such defects visible in the artifact.
+        rootFailures.push(describeFailedProject(project, adapterId, error));
+      }
     }
 
-    audits.push({
-      projectId: project.id,
-      projectRoot: project.root,
-      adapterId,
-      audit
-    });
+    const keptAudits = selectRootAudits(rootAudits, projectRoot, collectNestedProjectRoots(detection.root, detection.projects, project));
+    const entryCount = keptAudits.length + rootFailures.length;
+    for (const { adapterId, audit } of keptAudits) {
+      audits.push({
+        projectId: formatProjectAuditId(project.id, adapterId, entryCount),
+        projectRoot: project.root,
+        adapterId,
+        audit
+      });
+    }
+    for (const failure of rootFailures) {
+      failedProjects.push({ ...failure, projectId: formatProjectAuditId(project.id, failure.adapterId, entryCount) });
+    }
   }
 
   linkCrossProjectTestEvidence(audits);
@@ -126,6 +138,42 @@ export function auditDetectedProjects(repoRoot, options = {}) {
     skippedProjects,
     failedProjects: sortFailedProjects(failedProjects)
   };
+}
+
+/**
+ * On a root that several adapters match, an adapter owns the root when the root holds at least one
+ * source file of the adapter's languages outside nested projects (JavaScript tooling configuration
+ * files do not count). Audits of adapters that own
+ * nothing there (a package.json that only registers a Python package with a task runner, for
+ * example) are dropped, so that they add no profile, generic blocker or missing-framework finding.
+ * When no adapter owns the root, the first audit in registry order is kept, as before such roots
+ * were audited by each adapter. Ownership depends on the files on disk, never on changed paths or
+ * on what an audit reports, so a changed-paths scan keeps the full scan's entries and ids.
+ * @param {Array<{ adapterId: string, audit: any }>} rootAudits
+ * @param {string} absoluteProjectRoot
+ * @param {Set<string>} nestedProjectRoots absolute paths
+ */
+function selectRootAudits(rootAudits, absoluteProjectRoot, nestedProjectRoots) {
+  if (rootAudits.length <= 1) return rootAudits;
+  // Tooling configuration (eslint.config.mjs beside a Python package) is not a JavaScript source.
+  const owning = rootAudits.filter(({ adapterId }) =>
+    hasProjectSourceFile(absoluteProjectRoot, nestedProjectRoots, getAdapter(adapterId).languages ?? [],
+      adapterId === "javascript" ? isJavaScriptConfigBasename : undefined));
+  return owning.length > 0 ? owning : rootAudits.slice(0, 1);
+}
+
+function collectNestedProjectRoots(repoRoot, projects, project) {
+  return new Set(projects
+    .filter((candidate) => candidate.root !== project.root && isInsideProject(project.root, candidate.root))
+    .map((candidate) => path.resolve(repoRoot, candidate.root)));
+}
+
+/**
+ * A root keeps its detected id while it has one audit entry (audit or failure), so single-adapter
+ * artifacts are unchanged; with several, each entry is identified as `<root>#<adapterId>`.
+ */
+function formatProjectAuditId(projectId, adapterId, entryCount) {
+  return entryCount > 1 ? `${projectId}#${adapterId}` : projectId;
 }
 
 /**
@@ -231,11 +279,11 @@ function normalizeProjectRootKey(root) {
 function collectNestedProjects(projects, project) {
   return projects
     .filter((candidate) => candidate.root !== project.root && candidate.adapterIds.length > 0 && isInsideProject(project.root, candidate.root))
-    .map((candidate) => ({
+    .flatMap((candidate) => candidate.adapterIds.map((adapterId) => ({
       root: toProjectRelativePath(project.root, candidate.root),
-      adapterId: candidate.adapterIds[0],
+      adapterId,
       markerFiles: [...candidate.markerFiles]
-    }));
+    })));
 }
 
 function selectProjectChangedPaths(repoRoot, projectRoot, changedPaths) {

@@ -233,6 +233,36 @@ function collectSourceFilePaths(root, excludedRoots, includeDartBin = false) {
   return files;
 }
 
+/**
+ * Whether a project root holds at least one source file of the given languages, outside ignored
+ * directories and the excluded (nested project) roots. Stops at the first match.
+ * @param {string} absoluteProjectRoot
+ * @param {Set<string>} excludedRoots absolute paths
+ * @param {string[]} languages
+ * @param {(basename: string) => boolean} [ignoreBasename] files that do not count, such as tooling configuration
+ */
+export function hasProjectSourceFile(absoluteProjectRoot, excludedRoots, languages, ignoreBasename = () => false) {
+  const pending = [absoluteProjectRoot];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    let entries;
+    try {
+      entries = fs.readdirSync(current, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const absolute = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        if (!IGNORED_DIRECTORIES.has(entry.name) && !excludedRoots.has(absolute)) pending.push(absolute);
+      } else if (entry.isFile() && detectSourceLanguage(absolute, languages) && !ignoreBasename(entry.name)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 function detectSourceLanguage(filePath, languages) {
   const extension = path.extname(filePath);
   const languageSet = new Set(languages);
