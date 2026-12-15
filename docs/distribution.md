@@ -19,7 +19,7 @@ Remote hosting and an MCPB bundle are not part of the first release.
 - MCP Registry server: `io.github.RepoAssay/repo-test-architect`
 - GitHub repository: `https://github.com/repoassay/repo-test-architect`
 
-The GitHub repository is public. `1.5.0` is published under npm `latest`, with matching active Official MCP Registry metadata and a stable GitHub release. See the [1.5.0 release notes](release-notes-v1.5.0.md) and [publication ledger](distribution-metrics.md) for verified publication status. Historical beta tags may remain available; stable clients should use `latest` or pin `1.5.0`.
+The GitHub repository is public. `1.6.0` is published under npm `latest`, with matching active Official MCP Registry metadata and a stable GitHub release. See the [1.6.0 release notes](release-notes-v1.6.0.md) and [publication ledger](distribution-metrics.md) for verified publication status. Historical beta tags may remain available; stable clients should use `latest` or pin `1.6.0`.
 
 ## Repository Protection
 
@@ -74,6 +74,8 @@ The September 6 beta.2 publication reproduced two separate authentication failur
 - Browser GitHub OAuth returned 403 and granted only `io.github.m-stenbe/*`, despite GitHub confirming active RepoAssay owner (`admin`) membership and public membership visibility. Making membership public again was not the remedy.
 
 The successful workaround was the official publisher's `login github --token` route using the already authenticated GitHub CLI credential, which had `read:org` access. Credential retrieval and transfer stayed local/in memory; no credential value was printed, committed, or added to Actions secrets, and no new token or organization permission was created. Keep shell tracing disabled and avoid logging subprocess arguments or exceptions containing credentials. Use only the official publisher and intended Registry endpoint. Re-run publication immediately, then query the exact server name/version and verify its active status and matching npm metadata. See the [official CLI authentication reference](https://github.com/modelcontextprotocol/registry/blob/main/docs/reference/cli/commands.md).
+
+On December 15, 2026 (1.6.0) the registry rejected the GitHub CLI credential with 401: token exchange now accepts only personal access tokens (`ghp_…` or `github_pat_…`), not the CLI's OAuth token (`gho_…`). The owner logged in with a classic personal access token with `read:org`, read from the clipboard (`mcp-publisher login github --token "$(pbpaste)"`) so it never appeared in a transcript, and publication succeeded on the first attempt.
 
 This is a diagnostic fallback for an existing authorized owner session, not a reason to create a broad personal access token or change membership visibility blindly. If that session lacks the necessary access, have an authorized organization owner authenticate. OIDC automation remains a separate decision below.
 
