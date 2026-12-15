@@ -2495,10 +2495,13 @@ describe("generated modules (#377)", () => {
       "shop/sql_shape.py": `"""Measures the shape of the generated SQL.\n\nDo not edit the thresholds without telling the team.\n"""\n\n${BRANCHING}`,
       "shop/split_enums.py": `"""Regenerate shop/schema_enums.py. The output starts with a DO NOT EDIT banner."""\n\n${BRANCHING}`,
       "shop/handmade.py": `# This module is not generated. Do not edit without review.\n${BRANCHING}`,
-      "shop/tokens.py": `"""Helpers to generate tokens. Do not edit the salts."""\n\n${BRANCHING}`
+      "shop/tokens.py": `"""Helpers to generate tokens. Do not edit the salts."""\n\n${BRANCHING}`,
+      // A wrapped sentence that continues on a line starting with "generated".
+      "shop/observability.py": `"""HogQL observability: measures the shape of the\ngenerated SQL during each pass.\n\nDo not edit the thresholds without telling the team.\n"""\n\n${BRANCHING}`,
+      "shop/schema_check.py": `# Helpers that compare the hand-written schema with the\n# generated one. Do not edit the fixtures by hand.\n\n${BRANCHING}`
     });
 
-    for (const sourcePath of ["shop/generators/python.py", "shop/schema.py", "shop/startproject.py", "shop/notes.py", "shop/catalogue.py", "shop/sql_shape.py", "shop/split_enums.py", "shop/handmade.py", "shop/tokens.py"]) {
+    for (const sourcePath of ["shop/generators/python.py", "shop/schema.py", "shop/startproject.py", "shop/notes.py", "shop/catalogue.py", "shop/sql_shape.py", "shop/split_enums.py", "shop/handmade.py", "shop/tokens.py", "shop/observability.py", "shop/schema_check.py"]) {
       assert.notEqual(kindOf(audit, sourcePath), "generated", sourcePath);
       assert.ok(audit.untestedCandidates.some((target) => target.path === sourcePath), `${sourcePath} stays a candidate`);
     }
