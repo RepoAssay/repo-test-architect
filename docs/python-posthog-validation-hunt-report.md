@@ -39,25 +39,27 @@ All 278 roots were detected (0.4 s in a separate per-project timing run) and eve
 
 ## Re-run After the Fixes
 
-Re-run on December 15, 2026 against the same PostHog commit on master `4e85069`, after #367 (#359), #368 (#360), #370 (#358), #373 (#361), #374 (#362), #375 (#363), #376 (#365) and #379 (#377). `review --format json --limit 50` audited all 278 roots with `auditCoverage: complete`: a root that several adapters match is now audited by each adapter whose language has source files there, so the repository root appears as `.#javascript`, `.#python` and the Rust roots with maturin bindings as `…#python` and `…#rust`.
+The re-run was done twice against the same PostHog commit. The first run, on master `26541c3` after #367 (#359), #368 (#360), #370 (#358), #373 (#361), #374 (#362), #375 (#363) and #376 (#365), produced the two follow-up findings below. The counts here come from the second run, on master `4e85069` after #379 (#377). `review --format json --limit 50` audited all 278 roots with `auditCoverage: complete`. A root that several adapters match is now audited by each adapter whose language has source files there, so the repository root appears as `.#javascript` and `.#python`, and the Rust roots with maturin bindings as `…#python` and `…#rust`.
 
-The repository scan contains 11 Python projects. The root is audited with `uv run pytest` at high confidence (pytest-django evidence) across `posthog/`, `ee/`, `common/` and `products/`. It reports 1,957 untested, 9,204 covered-but-risky and 9,222 skipped targets, with 4,302 migrations and 1,462 generated modules among the skipped. Colocated pytest modules are tests, and `rust/hogql/parser` and `common/hogql_parser` no longer get a test command. The two follow-up findings of the re-run were:
+The repository scan contains 11 Python projects. The root is audited with `uv run pytest` at high confidence (pytest-django evidence) across `posthog/`, `ee/`, `common/` and `products/`. It reports 1,957 untested, 9,204 covered-but-risky and 9,234 skipped targets. Among the skipped are 4,302 migrations, 1,462 generated modules, 3,102 low-value modules, 265 source-scope exclusions, 60 DTOs and 43 app-wiring modules. Colocated pytest modules are tests, and `rust/hogql/parser` and `common/hogql_parser` no longer get a test command. The follow-up findings of the first run were:
 
-- **Generated modules ranked as untested (#377, fixed in #379).** Protobuf output (`*_pb2.py`, `*_pb2_grpc.py`) in the uv workspace member `packages/personhog-proto` reported 14 untested candidates and four more on the root. Generated modules are now skipped by name or by a header that says the file is generated and must not be edited.
-- **Django REST Framework router routes give no test-client evidence (#378, enhancement).** About 46 of the 99 untested `posthog/api/` modules have a same-named API test that exercises them through `APIClient` against router-registered URLs, which the bounded client evidence does not resolve; some rank near the top. This is a documented boundary of client evidence ("direct static router/blueprint/URLconf wiring"), not a false claim. Sampled top-ranked candidates outside `posthog/api/` have no test that imports them.
+- **Generated modules ranked as untested (#377, fixed in #379).** Protobuf output (`*_pb2.py`, `*_pb2_grpc.py`) in the uv workspace member `packages/personhog-proto` reported 14 untested candidates, and the root reported four more. Generated modules are now skipped by name, or by a header that says the file is generated and must not be edited.
+- **Django REST Framework router routes give no test-client evidence (#378, open enhancement).** About 46 of the 99 untested `posthog/api/` modules have a same-named API test that exercises them through `APIClient` against router-registered URLs. The bounded client evidence does not resolve those URLs, and some of these modules rank near the top. Client evidence is documented as limited to "direct static router/blueprint/URLconf wiring", so under the adapter's stated rules these candidates are not false claims of missing tests. They are a visible ranking cost. Sampled top-ranked candidates outside `posthog/api/` have no test that imports them.
 
-The whole scan (all adapters) takes about five and a half minutes, and the Python adapter takes about 90 s of it on the root. The rest is the JavaScript adapter (#364: `frontend` alone about 70 s).
+#369 also stays open as an enhancement: it asks to withhold a command when proven runners conflict, a follow-up to #360 that PostHog does not exercise. Its `pytest.ini` sets `DJANGO_SETTINGS_MODULE`, `posthog/` and `ee/` set no `TEST_RUNNER`, and CI invokes `pytest`.
+
+The whole scan, with all adapters, takes about five and a half minutes. Run directly on the root with the scan's nested projects, the Python adapter takes 86, 91 and 95 s (median 91 s). Most of the remainder is the JavaScript adapter (#364; `frontend` alone takes about 70 s), with the Rust and Go adapters taking seconds.
 
 ## Scorecard
 
-Pinned as `python-posthog`, the Python adapter's `product-monorepo` corpus case, with a repository-scan measurement: 11 Python projects, 1,977 untested, 9,240 covered-but-risky and 9,254 skipped targets, 93,419 evidence relationships, no single test command (the projects use `uv run pytest` and `pytest`), and one canonical digest over three scans of 313,846, 340,927 and 334,928 ms (median 334,928 ms).
+Pinned as `python-posthog`, the Python adapter's `product-monorepo` corpus case, with a repository-scan measurement. The scan covers 11 Python projects, with 1,977 untested, 9,240 covered-but-risky and 9,254 skipped targets and 93,419 evidence relationships. There is no single test command, because the projects use `uv run pytest` and `pytest`. Three scans took 313,846, 340,927 and 334,928 ms (median 334,928 ms) and gave one canonical digest.
 
 - Detection: pass (#358 fixed).
-- Ownership: pass (#361, #362 fixed).
-- Command: pass (#360, #365 fixed; `uv run pytest` runs the root's pytest-django configuration in the uv project, and the repository's CI invokes `pytest` directly).
-- Evidence: pass within the documented client-evidence boundary (#378 open as an enhancement).
-- Ranking: pass (#363, #377 fixed).
+- Ownership: pass (#361 and #362 fixed).
+- Command: pass (#360 and #365 fixed). `uv run pytest` runs the root's pytest-django configuration in the uv project, and the repository's CI invokes `pytest` directly. #369, which covers conflicting proven runners, stays open as an enhancement that PostHog does not exercise.
+- Evidence: pass within the documented client-evidence boundary. The router-registered API modules are not false claims under the adapter's stated rules, and #378 stays open as an enhancement.
+- Ranking: pass (#363 and #377 fixed).
 - Stability: pass (three identical digests).
-- Performance: pending. The scan median is 335 s, dominated by the JavaScript adapter (#364), and is recorded as a baseline rather than a pass.
+- Performance: pending. The scan median of 335 s is dominated by the JavaScript adapter (#364) and is recorded as a baseline, not as a pass.
 
-The role is enforced for the Python adapter from this pin on.
+From this pin on, the role is enforced for the Python adapter.
