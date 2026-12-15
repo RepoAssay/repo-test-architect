@@ -68,7 +68,7 @@ Without the core fix, the Python adapter never audited PostHog's application. Wi
   - `javascript-playwright-mcp`, `javascript-cypress-terminal-report`, `javascript-hono-bun` and `python-asyncer` give the same output with 1.5.0 and 1.6.0.
 - Recorded durations rose against the July records, while 1.5.0 and 1.6.0 time the same on the release machine:
   - `python-django` went from 2,129 to 3,388 ms. The July code takes 3,491 ms there with its original output, so this is the machine.
-  - `javascript-hono-bun` went from 400 to 743 ms. The July code takes 380 ms there, so this slowdown landed between July and 1.5.0 and is tracked in #382.
+  - JavaScript cases slowed by about 2–2.5x between July and 1.5.0, as the July code shows on the same machine: `javascript-hono-bun` went from 400 to 743 ms (July code 380 ms), `javascript-playwright-mcp` from 5 to 14 ms (6 ms) and `javascript-cypress-terminal-report` from 21 to 56 ms (22 ms). This is tracked in #382.
 
 ## Dependencies
 
