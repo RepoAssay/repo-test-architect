@@ -24,11 +24,11 @@ describe("adapter validation corpus", () => {
     assert.equal(result.adapterCount, 11);
     assert.equal(result.supportedAdapterCount, 10);
     assert.equal(result.experimentalAdapterCount, 1);
-    assert.equal(result.caseCount, 36);
+    assert.equal(result.caseCount, 37);
     assert.deepEqual(result.scorecardCounts, {
-      pass: 252,
+      pass: 258,
       fail: 0,
-      pending: 0
+      pending: 1
     });
   });
 
@@ -65,20 +65,20 @@ describe("adapter validation corpus", () => {
   it("accepts a product-monorepo case ahead of enforcement and requires one for enforced adapters", () => {
     // #325: the fourth role is accepted everywhere and required adapter by adapter as pins land.
     const staged = structuredClone(corpus);
-    const python = staged.adapters.find((adapter) => adapter.adapterId === "python");
-    python.cases.push({ ...structuredClone(python.cases[0]), id: "python-product-monorepo-probe", role: "product-monorepo" });
+    const go = staged.adapters.find((adapter) => adapter.adapterId === "go");
+    go.cases.push({ ...structuredClone(go.cases[0]), id: "go-product-monorepo-probe", role: "product-monorepo" });
     assertMatchesSchema(staged, schema, "validation corpus with a product-monorepo case");
     assert.deepEqual(validateValidationCorpus(staged).errors, []);
-    assert.deepEqual(validateValidationCorpus(staged, { productMonorepoRequiredAdapters: new Set(["python"]) }).errors, []);
+    assert.deepEqual(validateValidationCorpus(staged, { productMonorepoRequiredAdapters: new Set(["go"]) }).errors, []);
 
-    const enforced = validateValidationCorpus(corpus, { productMonorepoRequiredAdapters: new Set(["python", "swift"]) }).errors;
-    assert.ok(enforced.some((error) => error.includes("python needs at least 4 corpus cases")));
-    assert.ok(enforced.some((error) => error.includes("python is missing corpus role product-monorepo")));
+    const enforced = validateValidationCorpus(corpus, { productMonorepoRequiredAdapters: new Set(["go", "swift"]) }).errors;
+    assert.ok(enforced.some((error) => error.includes("go needs at least 4 corpus cases")));
+    assert.ok(enforced.some((error) => error.includes("go is missing corpus role product-monorepo")));
     assert.ok(!enforced.some((error) => error.includes("swift")), "swift carries its pinned product-monorepo case (Ice Cubes)");
     assert.ok(!enforced.some((error) => error.includes("ruby")), "adapters outside the enforced set are unaffected");
 
-    // The default enforced set (javascript, kotlin, swift) requires each pinned product-monorepo case.
-    for (const [adapterId, caseId] of [["javascript", "javascript-calcom"], ["kotlin", "kotlin-nowinandroid"], ["swift", "swift-icecubesapp"]]) {
+    // The default enforced set (javascript, kotlin, python, swift) requires each pinned product-monorepo case.
+    for (const [adapterId, caseId] of [["javascript", "javascript-calcom"], ["kotlin", "kotlin-nowinandroid"], ["python", "python-posthog"], ["swift", "swift-icecubesapp"]]) {
       const unpinned = structuredClone(corpus);
       const adapter = unpinned.adapters.find((entry) => entry.adapterId === adapterId);
       adapter.cases = adapter.cases.filter((entry) => entry.id !== caseId);
