@@ -4,6 +4,29 @@ This ledger records discoverability, distribution, and external-use evidence for
 
 Metrics are evidence with different meanings. npm downloads, GitHub clones, directory impressions, stars, and completed user feedback loops must remain separate. None is a substitute for another, and automated traffic must not be presented as adoption.
 
+## Minor 1.6.0 Publication — 2026-12-15
+
+Owner-approved release commit: `acf4af84f815d5c4bc011a3cd1f7d03fc5cbb83e` (PR #381). The [exact-commit three-OS release matrix](https://github.com/RepoAssay/repo-test-architect/actions/runs/49541137959) passed on Linux, Windows and macOS. The full local release gate (`npm run release:check`: 1,861 tests, the installed-package check and the distribution-readiness check) passed on the release branch, and the matrix's release check ran the same 1,861 tests on the exact commit. Official publisher 1.8.7 validated and published the manifest.
+
+| Channel | Verified release status |
+| --- | --- |
+| [npm 1.6.0](https://www.npmjs.com/package/repo-test-architect/v/1.6.0) | Published at 12:49:53 UTC; `latest: 1.6.0`, `beta: 1.0.0-beta.2`. 846 files; `gitHead` is the release commit. |
+| [Official MCP Registry 1.6.0](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.RepoAssay%2Frepo-test-architect/versions/1.6.0) | Published at 12:57:58 UTC; active and latest metadata, npm 1.6.0. A login with the GitHub CLI credential and two publish attempts on an expired login were rejected with 401. After the owner logged in with a personal access token, the first publish attempt was accepted (see [Registry Login Troubleshooting](distribution.md#registry-login-troubleshooting)). |
+| [GitHub stable release](https://github.com/RepoAssay/repo-test-architect/releases/tag/v1.6.0) | Published at 12:39:22 UTC; not a prerelease, marked latest; tag resolves to the exact tested commit. |
+
+A clean installation of `repo-test-architect@1.6.0` from the public npm registry passed on macOS:
+- CLI `doctor`, with the expected git-worktree warning outside a repository;
+- `review` of a pinned corpus checkout, returning a `repository-review/v1` artifact;
+- MCP initialization reporting 1.6.0 with all 20 tools.
+
+Upgrades from earlier versions and public-registry installs on Linux and Windows were not separately exercised.
+
+```text
+sha512-fpgwSoYExrr98ZAMhL19YaOnXxZy7RqxH+5P8KaNhXHkcOYA7W+LUc25YGaTotlQiLPrTAVkoFygryFO01EgGA==
+```
+
+The owner ran `npm publish` interactively, because npm requires two-factor confirmation. The GitHub CLI credential no longer works for the registry's `login github --token` route, which accepts only personal access tokens. The owner logged in with a personal access token, which was not printed in the session, committed or added to CI. The GitHub release was created from the same commit before `npm publish`, which is why its time precedes the npm time.
+
 ## Minor 1.5.0 Publication — 2026-11-18
 
 Owner-approved release commit: `0a347b614693f7da1c00ea3d584a8b69b416581c` (PR #354). The [exact-commit three-OS release matrix](https://github.com/RepoAssay/repo-test-architect/actions/runs/44396755478) passed on Linux, Windows and macOS. Local full release (1,810 tests), strict distribution-readiness and pack-contents checks passed on the release commit. Official publisher 1.8.7 validated and published the manifest.

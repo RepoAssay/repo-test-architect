@@ -1,6 +1,6 @@
 # Repo Test Architect 1.6.0
 
-Status: **prepared**, not yet published. Publication details will be recorded here and in the [publication ledger](distribution-metrics.md) after release.
+Status: **published December 15, 2026** on npm under `latest`, the Official MCP Registry, and [GitHub as a stable release](https://github.com/RepoAssay/repo-test-architect/releases/tag/v1.6.0). Release commit: `acf4af84f815d5c4bc011a3cd1f7d03fc5cbb83e` (PR #381). See the [publication ledger](distribution-metrics.md#minor-160-publication--2026-12-15) for verification details.
 
 ## Summary
 
@@ -97,4 +97,4 @@ Clients that pinned `1.5.0` must update their package argument to receive these 
 
 ## Verification
 
-Every adapter and core fix has regression tests from its issue's fixture, plus the negatives found in review. Each pull request (#367, #368, #370, #371, #373, #374, #375, #376, #379, #380) passed the Linux `pr-gate`, the Windows portability check and an independent model review before merge; #370, #371 and #372 also passed the macOS Swift check. The reviews ran locally and are not recorded on GitHub. #372 is a Dependabot update merged on a green `pr-gate`. The release commit's local gate and three-OS release matrix are recorded at publication.
+Every adapter and core fix has regression tests from its issue's fixture, plus the negatives found in review. Each pull request (#367, #368, #370, #371, #373, #374, #375, #376, #379, #380) passed the Linux `pr-gate`, the Windows portability check and an independent model review before merge; #370, #371 and #372 also passed the macOS Swift check. The reviews ran locally and are not recorded on GitHub. #372 is a Dependabot update merged on a green `pr-gate`. The release branch passed the full local release gate (1,861 tests) and strict distribution checks, and the release commit passed the [manually dispatched Linux, Windows and macOS release matrix](https://github.com/RepoAssay/repo-test-architect/actions/runs/49541137959). A clean install from the public npm registry passed on macOS.

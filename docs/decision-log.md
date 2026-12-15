@@ -1128,7 +1128,7 @@ Revisit when: #364 lands, to re-measure and score performance, or when #378 adds
 
 # Publish 1.6.0 Minor Release
 
-Decision (2026-12-15): prepare `1.6.0` as a compatible minor release under npm `latest`, with matching Official MCP Registry metadata and a stable GitHub release from the same verified commit, and hold publication until the owner approves it.
+Decision (2026-12-15): prepare `1.6.0` as a compatible minor release under npm `latest`, with matching Official MCP Registry metadata and a stable GitHub release from the same verified commit, and hold publication until the owner approves it. Outcome: the owner approved on 2026-12-15 and the release was published that day; see the [publication ledger](distribution-metrics.md#minor-160-publication--2026-12-15).
 
 Rationale: the following changes go into this release:
 - #370 audits roots that several adapters match with each owning adapter (#358).
