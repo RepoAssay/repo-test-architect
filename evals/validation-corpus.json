@@ -965,6 +965,42 @@
             "evidenceRelationshipCount": 4935,
             "canonicalAuditSha256": "541ccfb9779cdd34a9d9d2c338d97117770160f2ff456646b6b625d5d496e222"
           }
+        },
+        {
+          "id": "python-posthog",
+          "role": "product-monorepo",
+          "measurement": "repository",
+          "repository": {
+            "url": "https://github.com/PostHog/posthog",
+            "commit": "91bf421c3992a75773e7b2a5194978f76b57fa22",
+            "projectRoot": "."
+          },
+          "supportBoundary": "Django application at the root of a polyglot monorepo (JavaScript, Rust, Go) with uv workspace members: the root is audited by each matching adapter, the application owns every importable top-level package, pytest-django selects pytest, colocated pytest modules are tests, and migrations and generated modules are skipped; Django REST Framework router routes give no test-client evidence (#378).",
+          "reportPath": "docs/python-posthog-validation-hunt-report.md",
+          "scorecard": {
+            "detection": "pass",
+            "ownership": "pass",
+            "command": "pass",
+            "evidence": "pass",
+            "ranking": "pass",
+            "stability": "pass",
+            "performance": "pending"
+          },
+          "observed": {
+            "testCommand": null,
+            "projectCount": 11,
+            "untestedCandidates": 1977,
+            "coveredButRisky": 9240,
+            "skippedTargets": 9254,
+            "auditDurationMs": 334928,
+            "auditDurationSamplesMs": [
+              313846,
+              340927,
+              334928
+            ],
+            "evidenceRelationshipCount": 93419,
+            "canonicalAuditSha256": "5512993db55c3d978fe2dec2395f36e96fe5b60ee5d3b3fa21ccb1580a8ee1fd"
+          }
         }
       ]
     },

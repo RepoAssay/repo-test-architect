@@ -37,6 +37,27 @@ Timing is a single local observation, not a performance baseline; stability was 
 
 All 278 roots were detected (0.4 s in a separate per-project timing run) and every adapter except the root's JavaScript audit completed. The seven small Python projects were profiled plausibly: `services/stripe-mock`, `tools/change-prover` and `tools/hogli` report `uv run pytest` at high confidence (their own `pyproject.toml` with pytest), and `common/ingestion/acceptance_tests` and `tools/infra-scripts/clitools` report `pytest` from their requirements. On the root, run directly, the adapter recognised pytest, pytest-asyncio, Hypothesis and unittest, the uv project, Django, FastAPI and Flask boundaries and package-local `test/` and `tests/` layouts, and linked tests across top-level packages (`posthog/personhog_client/converters.py` is credited from 48 test files in `posthog/`, `ee/` and `products/`). The bounded review stayed at 320 KB for 278 projects.
 
+## Re-run After the Fixes
+
+Re-run on December 15, 2026 against the same PostHog commit on master `4e85069`, after #367 (#359), #368 (#360), #370 (#358), #373 (#361), #374 (#362), #375 (#363), #376 (#365) and #379 (#377). `review --format json --limit 50` audited all 278 roots with `auditCoverage: complete`: a root that several adapters match is now audited by each adapter whose language has source files there, so the repository root appears as `.#javascript`, `.#python` and the Rust roots with maturin bindings as `…#python` and `…#rust`.
+
+The repository scan contains 11 Python projects. The root is audited with `uv run pytest` at high confidence (pytest-django evidence) across `posthog/`, `ee/`, `common/` and `products/`. It reports 1,957 untested, 9,204 covered-but-risky and 9,222 skipped targets, with 4,302 migrations and 1,462 generated modules among the skipped. Colocated pytest modules are tests, and `rust/hogql/parser` and `common/hogql_parser` no longer get a test command. The two follow-up findings of the re-run were:
+
+- **Generated modules ranked as untested (#377, fixed in #379).** Protobuf output (`*_pb2.py`, `*_pb2_grpc.py`) in the uv workspace member `packages/personhog-proto` reported 14 untested candidates and four more on the root. Generated modules are now skipped by name or by a header that says the file is generated and must not be edited.
+- **Django REST Framework router routes give no test-client evidence (#378, enhancement).** About 46 of the 99 untested `posthog/api/` modules have a same-named API test that exercises them through `APIClient` against router-registered URLs, which the bounded client evidence does not resolve; some rank near the top. This is a documented boundary of client evidence ("direct static router/blueprint/URLconf wiring"), not a false claim. Sampled top-ranked candidates outside `posthog/api/` have no test that imports them.
+
+The whole scan (all adapters) takes about five and a half minutes, and the Python adapter takes about 90 s of it on the root. The rest is the JavaScript adapter (#364: `frontend` alone about 70 s).
+
 ## Scorecard
 
-Not yet scored. Detection: fail (#358). Ownership: fail (#361, #362). Command: fail (#360, #365). Evidence: pending #361 and #362. Ranking: fail (#363). Stability and performance: pending #359 and #364. The repository is not pinned; the scorecard is recorded here after the fixes, against the same commit.
+Pinned as `python-posthog`, the Python adapter's `product-monorepo` corpus case, with a repository-scan measurement: 11 Python projects, 1,977 untested, 9,240 covered-but-risky and 9,254 skipped targets, 93,419 evidence relationships, no single test command (the projects use `uv run pytest` and `pytest`), and one canonical digest over three scans of 313,846, 340,927 and 334,928 ms (median 334,928 ms).
+
+- Detection: pass (#358 fixed).
+- Ownership: pass (#361, #362 fixed).
+- Command: pass (#360, #365 fixed; `uv run pytest` runs the root's pytest-django configuration in the uv project, and the repository's CI invokes `pytest` directly).
+- Evidence: pass within the documented client-evidence boundary (#378 open as an enhancement).
+- Ranking: pass (#363, #377 fixed).
+- Stability: pass (three identical digests).
+- Performance: pending. The scan median is 335 s, dominated by the JavaScript adapter (#364), and is recorded as a baseline rather than a pass.
+
+The role is enforced for the Python adapter from this pin on.

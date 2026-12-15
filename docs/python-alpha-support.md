@@ -74,4 +74,6 @@ The registry maturity changed to `supported` after these gates were satisfied:
 - universal Python framework support
 - automatic test moves or repository rewrites
 
+The product-monorepo pass, [PostHog](python-posthog-validation-hunt-report.md), audits a Django application at the root of a polyglot monorepo. It is pinned as `python-posthog` after fixes for mixed-marker roots, the pytest-django command, application package scope, colocated pytest modules, migrations and generated modules; Django REST Framework router routes remain outside client evidence (#378).
+
 The supported claim should remain bounded to this matrix. Long-tail layouts should produce conservative findings or explicit blockers rather than guessed ownership or coverage.

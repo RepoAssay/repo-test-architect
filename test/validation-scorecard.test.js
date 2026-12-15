@@ -18,10 +18,10 @@ describe("validation scorecard", () => {
 
     assertMatchesSchema(scorecard, schema, "validation scorecard");
     assert.deepEqual(scorecard.summary, {
-      caseCount: 36,
-      reviewCompleteness: { reviewedAreas: 252, totalAreas: 252 },
-      reviewedPassRate: { passedAreas: 252, reviewedAreas: 252 },
-      states: { pass: 252, fail: 0, pending: 0 }
+      caseCount: 37,
+      reviewCompleteness: { reviewedAreas: 258, totalAreas: 259 },
+      reviewedPassRate: { passedAreas: 258, reviewedAreas: 258 },
+      states: { pass: 258, fail: 0, pending: 1 }
     });
     assert.deepEqual(scorecard.adapters[0].cases[0].areas.map((entry) => entry.area), validationScorecardAreas);
   });
@@ -64,8 +64,8 @@ describe("validation scorecard", () => {
   it("renders the checked-in scorecard as Markdown and JSON", () => {
     const markdown = execFileSync(process.execPath, ["scripts/render-validation-scorecard.js"], { encoding: "utf8" });
     assert.match(markdown, /# Validation Corpus Scorecard/);
-    assert.match(markdown, /252\/252 areas reviewed \(100%\)/);
-    assert.match(markdown, /252\/252 reviewed checks pass \(100%\)/);
+    assert.match(markdown, /258\/259 areas reviewed \(100%\)/);
+    assert.match(markdown, /258\/258 reviewed checks pass \(100%\)/);
     assert.match(markdown, /This reports validation review status, not repository quality/);
 
     const json = JSON.parse(execFileSync(
