@@ -1125,3 +1125,18 @@ Decision: `PostHog/posthog` at `91bf421` is pinned as `python-posthog`, the Pyth
 Rationale: the hunt's defects are fixed (#358–#363, #365, #377), and three scans gave one canonical digest. Two Python enhancements stay open and do not block a pass. #378 (Django REST Framework router routes) lies outside the documented client-evidence boundary, so the affected candidates are not false claims under the adapter's rules. #369 (conflicting proven runners) is not exercised by PostHog. The scan time is dominated by the JavaScript adapter (#364), not the Python adapter (median 91 s on the root), so a `pass` would hide a known cost and a `fail` would misattribute it. Holding the pin until #364 is fixed would leave the Python role unenforced against the fixes it validates.
 
 Revisit when: #364 lands, to re-measure and score performance, or when #378 adds router evidence and the evidence counts change.
+
+# Publish 1.6.0 Minor Release
+
+Decision (2026-12-15): prepare `1.6.0` as a compatible minor release under npm `latest`, with matching Official MCP Registry metadata and a stable GitHub release from the same verified commit, and hold publication until the owner approves it.
+
+Rationale: the following changes go into this release:
+- #370 audits roots that several adapters match with each owning adapter (#358).
+- #367 fixes a JavaScript audit crash (#359).
+- #368 and #373–#376 fix five Python issues from the PostHog hunt (#360–#363, #365), and #379 fixes a sixth (#377).
+- #380 pins PostHog as the Python product-monorepo case.
+- #371 and #372 update dependencies, including the `cross-spawn` advisories that failed `npm audit --omit=dev`.
+
+Audit results change on affected repositories. Repository scans gain `<projectRoot>#<adapterId>` entries on roots that several adapters own, and single-project MCP tools gain an optional `adapterId`. The open issues #364 (JavaScript performance), #369 and #378 (Python enhancements) do not block the release: none produces a false command or a false claim on the corpus.
+
+Scope: no CLI command, MCP tool name, input, or artifact field is removed or renamed. The exact-commit release checklist and three-OS release matrix remain mandatory. The release also re-measures six corpus cases whose recorded observations had drifted, four of them before 1.5.0.

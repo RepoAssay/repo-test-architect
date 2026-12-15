@@ -138,17 +138,17 @@
           },
           "observed": {
             "testCommand": "npm run test",
-            "untestedCandidates": 1,
+            "untestedCandidates": 3,
             "coveredButRisky": 0,
-            "skippedTargets": 1,
-            "auditDurationMs": 5,
+            "skippedTargets": 3,
+            "auditDurationMs": 14,
             "auditDurationSamplesMs": [
-              18,
-              5,
-              5
+              43,
+              14,
+              14
             ],
             "evidenceRelationshipCount": 0,
-            "canonicalAuditSha256": "9bda6c4e8c4c2c04cdc93c4b7b6608f0b327582560639e85170779624fc7d2f5"
+            "canonicalAuditSha256": "0eadfe8fdcc839694d4d90ee6168c635d62390a0f78f13bb1577ecd4d8ec33b5"
           }
         },
         {
@@ -175,14 +175,14 @@
             "untestedCandidates": 19,
             "coveredButRisky": 2,
             "skippedTargets": 11,
-            "auditDurationMs": 21,
+            "auditDurationMs": 56,
             "auditDurationSamplesMs": [
-              60,
-              21,
-              17
+              119,
+              56,
+              50
             ],
             "evidenceRelationshipCount": 2,
-            "canonicalAuditSha256": "0304cedae158416931ee4b13efaf897707616527e921083c55177dc835decfb6"
+            "canonicalAuditSha256": "2ebed884b69403899933115cd76e029eecf3b461dd48779ba22eb290e5ee1c6a"
           }
         },
         {
@@ -209,14 +209,14 @@
             "untestedCandidates": 2,
             "coveredButRisky": 99,
             "skippedTargets": 85,
-            "auditDurationMs": 400,
+            "auditDurationMs": 743,
             "auditDurationSamplesMs": [
-              528,
-              400,
-              389
+              996,
+              743,
+              741
             ],
             "evidenceRelationshipCount": 894,
-            "canonicalAuditSha256": "3255a294e5cbc4d17173ec3e6a7935801e84fcefceaa80b88550eca23224853b"
+            "canonicalAuditSha256": "b109f51e656fa1253890a2a132e38952026fb6c37f7688091a5854dd4d67fe27"
           }
         },
         {
@@ -885,15 +885,15 @@
             "testCommand": "uv run pytest",
             "untestedCandidates": 0,
             "coveredButRisky": 2,
-            "skippedTargets": 0,
-            "auditDurationMs": 13,
+            "skippedTargets": 15,
+            "auditDurationMs": 11,
             "auditDurationSamplesMs": [
-              32,
-              13,
-              13
+              23,
+              11,
+              11
             ],
             "evidenceRelationshipCount": 6,
-            "canonicalAuditSha256": "3d391f894bbb118d599e53276f31f12930b80d8502a86501afc186581b4f113b"
+            "canonicalAuditSha256": "ac36bc9e9b1ea07fe9664b4a70eb9b72eb002dc117c0a6a2c7e97435841a7434"
           }
         },
         {
@@ -917,17 +917,17 @@
           },
           "observed": {
             "testCommand": "pytest",
-            "untestedCandidates": 5,
+            "untestedCandidates": 4,
             "coveredButRisky": 10,
-            "skippedTargets": 8,
-            "auditDurationMs": 15,
+            "skippedTargets": 9,
+            "auditDurationMs": 10,
             "auditDurationSamplesMs": [
-              37,
-              15,
-              13
+              24,
+              10,
+              9
             ],
             "evidenceRelationshipCount": 19,
-            "canonicalAuditSha256": "760f0d6d94ede22f2d6929096b0a82508f3ed64adcfa24bc0625f70cbd24112b"
+            "canonicalAuditSha256": "f258122fc09adf6d257a32673673bb703743c5cbfa8ad6d016b75974438fce24"
           }
         },
         {
@@ -951,19 +951,19 @@
           },
           "observed": {
             "testCommand": "python tests/runtests.py",
-            "untestedCandidates": 104,
+            "untestedCandidates": 101,
             "coveredButRisky": 400,
-            "skippedTargets": 197,
-            "auditDurationMs": 2129,
+            "skippedTargets": 207,
+            "auditDurationMs": 3388,
             "auditDurationSamplesMs": [
-              2348,
-              2145,
-              2117,
-              2118,
-              2129
+              3686,
+              3388,
+              3311,
+              3425,
+              3354
             ],
             "evidenceRelationshipCount": 4935,
-            "canonicalAuditSha256": "541ccfb9779cdd34a9d9d2c338d97117770160f2ff456646b6b625d5d496e222"
+            "canonicalAuditSha256": "7bcedbdc10663d38548ec55ed03cb114c1359ce61ba47428bf3c0283c1584f8c"
           }
         },
         {
