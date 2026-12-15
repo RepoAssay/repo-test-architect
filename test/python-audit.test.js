@@ -2499,10 +2499,13 @@ describe("generated modules (#377)", () => {
       "shop/tokens.py": `"""Helpers to generate tokens. Do not edit the salts."""\n\n${BRANCHING}`,
       // A wrapped sentence that continues on a line starting with "generated".
       "shop/observability.py": `"""HogQL observability: measures the shape of the\ngenerated SQL during each pass.\n\nDo not edit the thresholds without telling the team.\n"""\n\n${BRANCHING}`,
-      "shop/schema_check.py": `# Helpers that compare the hand-written schema with the\n# generated one. Do not edit the fixtures by hand.\n\n${BRANCHING}`
+      "shop/schema_check.py": `# Helpers that compare the hand-written schema with the\n# generated one. Do not edit the fixtures by hand.\n\n${BRANCHING}`,
+      // A label line ("Note:", "TODO:") is not a pragma that starts a sentence.
+      "shop/schema_note.py": `"""Schema checks.\n\nNote: compares the hand-written schema with the\ngenerated one. Do not edit the fixtures by hand.\n"""\n\n${BRANCHING}`,
+      "shop/schema_todo.py": `# TODO: replace the hand-written copy with the\n# generated one; do not edit it until then.\n\n${BRANCHING}`
     });
 
-    for (const sourcePath of ["shop/generators/python.py", "shop/schema.py", "shop/startproject.py", "shop/notes.py", "shop/catalogue.py", "shop/sql_shape.py", "shop/split_enums.py", "shop/handmade.py", "shop/tokens.py", "shop/observability.py", "shop/schema_check.py"]) {
+    for (const sourcePath of ["shop/generators/python.py", "shop/schema.py", "shop/startproject.py", "shop/notes.py", "shop/catalogue.py", "shop/sql_shape.py", "shop/split_enums.py", "shop/handmade.py", "shop/tokens.py", "shop/observability.py", "shop/schema_check.py", "shop/schema_note.py", "shop/schema_todo.py"]) {
       assert.notEqual(kindOf(audit, sourcePath), "generated", sourcePath);
       assert.ok(audit.untestedCandidates.some((target) => target.path === sourcePath), `${sourcePath} stays a candidate`);
     }
