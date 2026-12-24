@@ -342,8 +342,9 @@ function extractStaticSectionSetting(content, sections, setting, { iniContinuati
         continue;
       }
       const firstValue = assignment[1].trim();
-      const continues = !firstValue || (iniContinuation && !/^["'\[]/.test(firstValue) &&
-        indentWidth(next) > indentWidth(lines[index]));
+      const continues = iniContinuation
+        ? !/^["'\[]/.test(firstValue) && indentWidth(next) > indentWidth(lines[index])
+        : !firstValue;
       if (!continues || !/^\s+\S/.test(next) || /^\s*\[/.test(next)) break;
       values.push(next.trim());
       cursor += 1;
@@ -500,7 +501,7 @@ function detectTestFrameworks(paths, configText, files, pytestDiscovery) {
   const testText = files.filter((file) => isPythonTestSupportFile(file.path, pytestDiscovery)).map((file) => file.content).join("\n");
   const signalText = `${configText}\n${testText}`;
   if (/\bpytest\b/i.test(configText) || /(?:^|\n)\s*(?:import\s+pytest\b|from\s+pytest\s+import\b)|@pytest\./m.test(testText)) frameworks.add("pytest");
-  if (/\bunittest\b|\bfrom\s+django\.test(?:\.\w+)*\s+import\b/i.test(signalText) || paths.some((item) => isTestFile(item, pytestDiscovery) && /_test\.py$/.test(item) && !pytestDiscovery.colocatedTestPaths?.has(normalizePath(item)))) frameworks.add("unittest");
+  if (/\bunittest\b|\bfrom\s+django\.test(?:\.testcases)?\s+import\b/i.test(signalText) || paths.some((item) => isTestFile(item, pytestDiscovery) && /_test\.py$/.test(item) && !pytestDiscovery.colocatedTestPaths?.has(normalizePath(item)))) frameworks.add("unittest");
   if (/\bpytest[-_]asyncio\b|@pytest\.mark\.asyncio\b/i.test(signalText)) frameworks.add("pytest-asyncio");
   if (/\bpytest[-_]anyio\b|@pytest\.mark\.anyio\b|\bfrom\s+anyio\s+import\b/i.test(signalText)) frameworks.add("anyio");
   if (/\bhypothesis\b|\bfrom\s+hypothesis\s+import\b|@given\s*\(/i.test(signalText)) frameworks.add("hypothesis");

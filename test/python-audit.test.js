@@ -1182,13 +1182,13 @@ def test_property(value):
       assert.equal(audit.profile.testCommand, undefined);
     });
 
-    it("does not treat a django.test look-alike module as unittest evidence (#369)", (t) => {
+    it("does not treat django.test helper or look-alike modules as unittest evidence (#369)", (t) => {
       const root = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-django-test-lookalike-"));
       t.after(() => fs.rmSync(root, { recursive: true, force: true }));
       writeDjangoProject(root, {
         "requirements.txt": "django\npytest\npytest-django\n",
         "shop/settings.py": "TEST_RUNNER = \"shop.runner.CustomRunner\"\n",
-        "shop/test/test_pricing.py": "from django.test_utils_extra import helper\nfrom shop.pricing import total\n\ndef test_total():\n    assert total([1]) == helper(1)\n"
+        "shop/test/test_pricing.py": "from django.test_utils_extra import helper\nfrom django.test.utils import override_settings\nfrom shop.pricing import total\n\n@override_settings(DEBUG=True)\ndef test_total():\n    assert total([1]) == helper(1)\n"
       });
 
       const audit = auditPythonRepo(root);
@@ -1202,7 +1202,8 @@ def test_property(value):
       t.after(() => fs.rmSync(root, { recursive: true, force: true }));
       writeDjangoProject(root, {
         "requirements.txt": "django\npytest\n",
-        "setup.cfg": "[tool:pytest]\n  addopts = -q\n  markers = settings: run with --ds=shop.settings\n"
+        "setup.cfg": "[tool:pytest]\n  addopts = -q\n  markers = settings: run with --ds=shop.settings\n",
+        "pytest.ini": "[pytest]\n  addopts =\n  markers = settings: run with --ds=shop.settings\n"
       });
 
       assert.equal(auditPythonRepo(root).profile.testCommand, "python manage.py test");
