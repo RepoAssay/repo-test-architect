@@ -264,11 +264,20 @@ function buildPytestDiscovery(root, absoluteConfigPath, content, sections, inher
     testPathsDeclared: rawTestPaths !== undefined,
     pythonFilesDeclared: rawPythonFiles !== undefined,
     hasDiscoveryRules: rawTestPaths !== undefined || rawPythonFiles !== undefined,
-    djangoSettingsDeclared: extractStaticSectionSetting(content, sections, "DJANGO_SETTINGS_MODULE") !== undefined,
+    djangoSettingsDeclared: extractStaticSectionSetting(content, sections, "DJANGO_SETTINGS_MODULE") !== undefined ||
+      addoptsDeclareDjangoSettings(extractStaticSectionSetting(content, sections, "addopts")),
     blockers: unboundedTestPaths
       ? ["Inherited pytest testpaths cannot be bounded to the audited project."]
       : []
   };
+}
+
+// pytest-django also takes the settings module as `--ds=<module>` or `--ds <module>` in
+// addopts (#369); a bare `--ds` with no module is not evidence.
+function addoptsDeclareDjangoSettings(rawAddopts) {
+  const tokens = parseStaticConfigValues(rawAddopts).flatMap((value) => value.split(/\s+/)).filter(Boolean);
+  return tokens.some((token, index) => /^--ds=[A-Za-z_][\w.]*$/.test(token) ||
+    (token === "--ds" && /^[A-Za-z_][\w.]*$/.test(tokens[index + 1] ?? "")));
 }
 
 function isPathInside(parent, candidate) {
@@ -480,17 +489,20 @@ function detectTestCommand(paths, configText, frameworks, files, pytestDiscovery
   // conftest.py files; Django's own runner would skip the latter (#360).
   const pytestRunsDjango = frameworks.includes("pytest") &&
     (pytestDiscovery.djangoSettingsDeclared || declaresPytestDjangoDependency(files));
-  if (frameworks.includes("unittest") && hasDjangoTestProject && !pytestRunsDjango) {
-    if (tool === "uv") return { command: "uv run python manage.py test", blockers: [] };
-    if (tool === "poetry") return { command: "poetry run python manage.py test", blockers: [] };
-    return { command: "python manage.py test", blockers: [] };
+  const djangoCommand = tool === "uv" ? "uv run python manage.py test" : tool === "poetry" ? "poetry run python manage.py test" : "python manage.py test";
+  const pytestCommand = tool === "uv" ? "uv run pytest" : tool === "poetry" ? "poetry run pytest" : tool === "hatch" ? "hatch test" : "pytest";
+  // A literal TEST_RUNNER that does not go through pytest is explicit evidence for Django's
+  // runner; with pytest-django evidence as well, neither runner can be preferred (#369).
+  const djangoTestRunners = hasDjangoTestProject ? detectDjangoTestRunners(files) : [];
+  const nonPytestRunners = djangoTestRunners.filter((runner) => !/pytest/i.test(runner));
+  if (hasDjangoTestProject && pytestRunsDjango && nonPytestRunners.length > 0) {
+    return {
+      command: undefined,
+      blockers: [`Multiple runnable Python test commands detected from project markers: ${pytestCommand} (pytest-django), ${djangoCommand} (TEST_RUNNER = ${nonPytestRunners.join(", ")}).`]
+    };
   }
-  if (frameworks.includes("pytest")) {
-    if (tool === "uv") return { command: "uv run pytest", blockers: [] };
-    if (tool === "poetry") return { command: "poetry run pytest", blockers: [] };
-    if (tool === "hatch") return { command: "hatch test", blockers: [] };
-    return { command: "pytest", blockers: [] };
-  }
+  if (frameworks.includes("unittest") && hasDjangoTestProject && !pytestRunsDjango) return { command: djangoCommand, blockers: [] };
+  if (frameworks.includes("pytest")) return { command: pytestCommand, blockers: [] };
   if (frameworks.includes("unittest")) {
     if (tool === "hatch") return { command: "hatch test", blockers: [] };
     const discovery = detectUnittestDiscovery(paths);
@@ -504,6 +516,18 @@ function detectTestCommand(paths, configText, frameworks, files, pytestDiscovery
 // Only the project's own dependency declarations count, not comments, nox sessions, tox
 // environments or an inherited ancestor configuration (#360).
 const PYTHON_DEPENDENCY_FILES = new Set(["pyproject.toml", "requirements.txt", "setup.cfg", "setup.py"]);
+
+// Top-level literal assignments in Django settings modules (`settings.py` or a module of a
+// `settings/` package); a computed TEST_RUNNER is not recognised.
+function detectDjangoTestRunners(files) {
+  const runners = new Set();
+  for (const file of files) {
+    const filePath = normalizePath(file.path);
+    if (!/(?:^|\/)settings\.py$|(?:^|\/)settings\/[^/]+\.py$/.test(filePath)) continue;
+    for (const match of file.content.matchAll(/^TEST_RUNNER\s*=\s*(["'])([A-Za-z_][\w.]*)\1\s*(?:#.*)?$/gm)) runners.add(match[2]);
+  }
+  return [...runners].sort();
+}
 
 function declaresPytestDjangoDependency(files) {
   return files.some((file) => PYTHON_DEPENDENCY_FILES.has(normalizePath(file.path)) &&

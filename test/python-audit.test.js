@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { auditPythonRepo } from "../src/adapters/python/audit.js";
+import { classifyLegacyBlocker } from "../src/core/audit-diagnostics.js";
 import { copyTrustFixture } from "./support/non-code-evidence.js";
 import { testSymlinkOwnership, assertUniqueProjectOwnership } from "./support/ownership-evidence.js";
 
@@ -1025,7 +1026,10 @@ def test_property(value):
         path.join(root, "shop", "test", "test_pricing.py"),
         "from django.test import SimpleTestCase\nfrom shop.pricing import total\n\nclass PricingTests(SimpleTestCase):\n    def test_total(self):\n        self.assertEqual(total([1]), 1)\n"
       );
-      for (const [name, content] of Object.entries(files)) fs.writeFileSync(path.join(root, name), content);
+      for (const [name, content] of Object.entries(files)) {
+        fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+        fs.writeFileSync(path.join(root, name), content);
+      }
     }
 
     for (const [label, files, expected] of [
@@ -1052,7 +1056,51 @@ def test_property(value):
         "pyproject.toml": "[tool.poetry]\nname = \"shop\"\n\n[tool.poetry.dependencies]\ndjango = \"*\"\npytest = \"*\"\n",
         "poetry.lock": "",
         "setup.cfg": "[tool:pytest]\nDJANGO_SETTINGS_MODULE = shop.settings\n"
-      }, "poetry run pytest"]
+      }, "poetry run pytest"],
+      // #369: pytest-django settings given through addopts.
+      ["--ds=<module> in pytest.ini addopts", {
+        "requirements.txt": "django\npytest\n",
+        "pytest.ini": "[pytest]\naddopts = -q --ds=shop.settings\n"
+      }, "pytest"],
+      ["--ds <module> in a [tool.pytest.ini_options] addopts string", {
+        "pyproject.toml": "[project]\nname = \"shop\"\ndependencies = [\"django\", \"pytest\"]\n\n[tool.pytest.ini_options]\naddopts = \"-q --ds shop.settings\"\n"
+      }, "pytest"],
+      ["--ds and its module as addopts list items", {
+        "pyproject.toml": "[project]\nname = \"shop\"\ndependencies = [\"django\", \"pytest\"]\n\n[tool.pytest.ini_options]\naddopts = [\"--ds\", \"shop.settings\"]\n"
+      }, "pytest"],
+      ["a commented-out --ds in addopts", {
+        "requirements.txt": "django\npytest\n",
+        "pytest.ini": "[pytest]\naddopts = -q  # --ds=shop.settings\n"
+      }, "python manage.py test"],
+      ["--ds without a module", {
+        "requirements.txt": "django\npytest\n",
+        "pytest.ini": "[pytest]\naddopts = -q --ds\n"
+      }, "python manage.py test"],
+      ["--ds in addopts outside the pytest section", {
+        "requirements.txt": "django\npytest\n",
+        "setup.cfg": "[tool:pytest]\naddopts = -q\n\n[flake8]\naddopts = --ds=shop.settings\n"
+      }, "python manage.py test"],
+      // #369: a TEST_RUNNER that agrees with pytest-django, or is not a literal in a settings module.
+      ["pytest-django with a pytest TEST_RUNNER", {
+        "requirements.txt": "django\npytest\npytest-django\n",
+        "shop/settings.py": "TEST_RUNNER = \"shop.runner.PytestTestRunner\"\n"
+      }, "pytest"],
+      ["pytest-django with a commented-out TEST_RUNNER", {
+        "requirements.txt": "django\npytest\npytest-django\n",
+        "shop/settings.py": "# TEST_RUNNER = \"shop.runner.CustomRunner\"\n"
+      }, "pytest"],
+      ["pytest-django with a computed TEST_RUNNER", {
+        "requirements.txt": "django\npytest\npytest-django\n",
+        "shop/settings.py": "import os\nTEST_RUNNER = os.environ.get(\"TEST_RUNNER\", \"shop.runner.CustomRunner\")\n"
+      }, "pytest"],
+      ["pytest-django with TEST_RUNNER outside a settings module", {
+        "requirements.txt": "django\npytest\npytest-django\n",
+        "shop/conf.py": "TEST_RUNNER = \"shop.runner.CustomRunner\"\n"
+      }, "pytest"],
+      ["a custom TEST_RUNNER without pytest-django", {
+        "requirements.txt": "django\npytest\n",
+        "shop/settings.py": "TEST_RUNNER = \"shop.runner.CustomRunner\"\n"
+      }, "python manage.py test"]
     ]) {
       it(`selects ${expected} for ${label}`, (t) => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-pytest-django-"));
@@ -1063,6 +1111,32 @@ def test_property(value):
 
         assert.ok(audit.profile.testFrameworks.includes("unittest"));
         assert.equal(audit.profile.testCommand, expected);
+      });
+    }
+
+    for (const [label, files, runners] of [
+      ["a pytest-django dependency and a custom TEST_RUNNER in settings.py", {
+        "requirements.txt": "django\npytest\npytest-django\n",
+        "shop/settings.py": "TEST_RUNNER = 'shop.runner.CustomRunner'  # parallel runner\n"
+      }, "pytest (pytest-django), python manage.py test (TEST_RUNNER = shop.runner.CustomRunner)"],
+      ["--ds in addopts and Django's DiscoverRunner in a settings package", {
+        "pyproject.toml": "[project]\nname = \"shop\"\ndependencies = [\"django\", \"pytest\"]\n\n[tool.pytest.ini_options]\naddopts = \"--ds=shop.settings.base\"\n",
+        "uv.lock": "",
+        "shop/settings/__init__.py": "",
+        "shop/settings/base.py": "TEST_RUNNER = \"django.test.runner.DiscoverRunner\"\n"
+      }, "uv run pytest (pytest-django), uv run python manage.py test (TEST_RUNNER = django.test.runner.DiscoverRunner)"]
+    ]) {
+      it(`withholds the command for ${label} (#369)`, (t) => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-django-runner-conflict-"));
+        t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+        writeDjangoProject(root, files);
+
+        const audit = auditPythonRepo(root);
+
+        assert.equal(audit.profile.testCommand, undefined);
+        const blocker = `Multiple runnable Python test commands detected from project markers: ${runners}.`;
+        assert.ok(audit.profile.blockers.includes(blocker), JSON.stringify(audit.profile.blockers));
+        assert.deepEqual(classifyLegacyBlocker(blocker), { code: "competing-test-commands", scope: "command", severity: "medium" });
       });
     }
   });
