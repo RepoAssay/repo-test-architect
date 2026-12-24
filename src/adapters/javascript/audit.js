@@ -40,6 +40,18 @@ const LOCAL_RUNNERS = [...UNIT_RUNNERS, "playwright", "cypress"];
 const RUNNER_IMPORT_MODULES = { vitest: "vitest", jest: "@jest/globals", mocha: "mocha", ava: "ava", playwright: "@playwright/test" };
 
 export function auditJavaScriptRepo(root, options = {}) {
+  // One audit lexes the same file from several evidence passes; the cache lives for
+  // a single audit so repeated in-process audits (corpus measurement) stay cold.
+  const previousCache = lexicalViewCache;
+  lexicalViewCache = new Map();
+  try {
+    return auditJavaScriptRepoUncached(root, options);
+  } finally {
+    lexicalViewCache = previousCache;
+  }
+}
+
+function auditJavaScriptRepoUncached(root, options) {
   const files = scopeToPackageRoot(readRepoFiles(root));
   const packageData = parsePackageJson(files.find((file) => normalizePath(file.path) === "package.json")?.content ?? "");
   const workspaceContext = findOwningWorkspace(root);
@@ -596,7 +608,17 @@ function stripStaticConfigComments(content) {
 
 // Preserve offsets and newlines. Literal values remain available for exact module
 // specifiers, while imports/calls must start in the independently masked code view.
+let lexicalViewCache;
+
 function javascriptLexicalViews(content) {
+  const cached = lexicalViewCache?.get(content);
+  if (cached) return cached;
+  const views = computeJavaScriptLexicalViews(content);
+  lexicalViewCache?.set(content, views);
+  return views;
+}
+
+function computeJavaScriptLexicalViews(content) {
   const code = content.split("");
   const withoutComments = content.split("");
   for (let index = 0; index < content.length;) {
