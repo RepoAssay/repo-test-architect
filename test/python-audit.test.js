@@ -1182,6 +1182,21 @@ def test_property(value):
       assert.equal(audit.profile.testCommand, undefined);
     });
 
+    it("counts SeleniumTestCase from django.test.selenium as Django test cases (#369)", (t) => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-django-selenium-"));
+      t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+      writeDjangoProject(root, {
+        "requirements.txt": "django\npytest\npytest-django\n",
+        "shop/settings.py": "TEST_RUNNER = \"shop.runner.CustomRunner\"\n",
+        "shop/test/test_pricing.py": "from django.test.selenium import SeleniumTestCase\nfrom shop.pricing import total\n\nclass PricingTests(SeleniumTestCase):\n    def test_total(self):\n        self.assertEqual(total([1]), 1)\n"
+      });
+
+      const audit = auditPythonRepo(root);
+
+      assert.ok(audit.profile.testFrameworks.includes("unittest"));
+      assert.equal(audit.profile.testCommand, undefined);
+    });
+
     it("does not treat django.test helper or look-alike modules as unittest evidence (#369)", (t) => {
       const root = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-django-test-lookalike-"));
       t.after(() => fs.rmSync(root, { recursive: true, force: true }));
