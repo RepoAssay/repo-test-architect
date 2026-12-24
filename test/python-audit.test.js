@@ -1167,6 +1167,47 @@ def test_property(value):
       });
     }
 
+    it("withholds the command when Django test cases come from a django.test submodule (#369)", (t) => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-django-testcases-"));
+      t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+      writeDjangoProject(root, {
+        "requirements.txt": "django\npytest\npytest-django\n",
+        "shop/settings.py": "TEST_RUNNER = \"shop.runner.CustomRunner\"\n",
+        "shop/test/test_pricing.py": "from django.test.testcases import TestCase\nfrom shop.pricing import total\n\nclass PricingTests(TestCase):\n    def test_total(self):\n        self.assertEqual(total([1]), 1)\n"
+      });
+
+      const audit = auditPythonRepo(root);
+
+      assert.ok(audit.profile.testFrameworks.includes("unittest"));
+      assert.equal(audit.profile.testCommand, undefined);
+    });
+
+    it("does not treat a django.test look-alike module as unittest evidence (#369)", (t) => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-django-test-lookalike-"));
+      t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+      writeDjangoProject(root, {
+        "requirements.txt": "django\npytest\npytest-django\n",
+        "shop/settings.py": "TEST_RUNNER = \"shop.runner.CustomRunner\"\n",
+        "shop/test/test_pricing.py": "from django.test_utils_extra import helper\nfrom shop.pricing import total\n\ndef test_total():\n    assert total([1]) == helper(1)\n"
+      });
+
+      const audit = auditPythonRepo(root);
+
+      assert.deepEqual(audit.profile.testFrameworks, ["pytest"]);
+      assert.equal(audit.profile.testCommand, "pytest");
+    });
+
+    it("does not read an equally indented sibling setting into addopts (#369)", (t) => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-addopts-sibling-"));
+      t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+      writeDjangoProject(root, {
+        "requirements.txt": "django\npytest\n",
+        "setup.cfg": "[tool:pytest]\n  addopts = -q\n  markers = settings: run with --ds=shop.settings\n"
+      });
+
+      assert.equal(auditPythonRepo(root).profile.testCommand, "python manage.py test");
+    });
+
     it("keeps pytest when a custom TEST_RUNNER has no unittest-style tests to run (#369)", (t) => {
       const root = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-django-pytest-only-"));
       t.after(() => fs.rmSync(root, { recursive: true, force: true }));
