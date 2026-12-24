@@ -265,7 +265,7 @@ function buildPytestDiscovery(root, absoluteConfigPath, content, sections, inher
     pythonFilesDeclared: rawPythonFiles !== undefined,
     hasDiscoveryRules: rawTestPaths !== undefined || rawPythonFiles !== undefined,
     djangoSettingsDeclared: extractStaticSectionSetting(content, sections, "DJANGO_SETTINGS_MODULE") !== undefined ||
-      addoptsDeclareDjangoSettings(extractStaticSectionSetting(content, sections, "addopts")),
+      addoptsDeclareDjangoSettings(extractStaticSectionSetting(content, sections, "addopts", { iniContinuation: true })),
     blockers: unboundedTestPaths
       ? ["Inherited pytest testpaths cannot be bounded to the audited project."]
       : []
@@ -275,9 +275,34 @@ function buildPytestDiscovery(root, absoluteConfigPath, content, sections, inher
 // pytest-django also takes the settings module as `--ds=<module>` or `--ds <module>` in
 // addopts (#369); a bare `--ds` with no module is not evidence.
 function addoptsDeclareDjangoSettings(rawAddopts) {
-  const tokens = parseStaticConfigValues(rawAddopts).flatMap((value) => value.split(/\s+/)).filter(Boolean);
+  const tokens = tokenizeAddopts(rawAddopts);
   return tokens.some((token, index) => /^--ds=[A-Za-z_][\w.]*$/.test(token) ||
     (token === "--ds" && /^[A-Za-z_][\w.]*$/.test(tokens[index + 1] ?? "")));
+}
+
+// Shell-like split of an addopts value written as an ini string, a TOML string or a TOML
+// list: quotes group characters and are dropped, and a TOML string's content is split again.
+function tokenizeAddopts(rawAddopts) {
+  if (rawAddopts === undefined) return [];
+  const text = rawAddopts.split(/\r?\n/).map(stripConfigLineComment).join("\n");
+  const tokens = [];
+  let current = "";
+  let quote;
+  for (const character of text) {
+    if (quote) {
+      if (character === quote) quote = undefined;
+      else current += character;
+    } else if (character === "'" || character === "\"") {
+      quote = character;
+    } else if (/[\s\[\],]/.test(character)) {
+      if (current) tokens.push(current);
+      current = "";
+    } else {
+      current += character;
+    }
+  }
+  if (current) tokens.push(current);
+  return tokens.flatMap((token) => token.split(/\s+/)).filter(Boolean);
 }
 
 function isPathInside(parent, candidate) {
@@ -289,7 +314,9 @@ function hasStaticConfigSection(content, section) {
   return new RegExp(`^\\s*\\[${escapeRegex(section)}\\]\\s*(?:[#;].*)?$`, "m").test(content);
 }
 
-function extractStaticSectionSetting(content, sections, setting) {
+// With iniContinuation, indented lines after a non-empty ini value continue it, as in
+// pytest's ini files; TOML values (quoted strings and lists) are unaffected.
+function extractStaticSectionSetting(content, sections, setting, { iniContinuation = false } = {}) {
   const lines = content.split(/\r?\n/);
   let activeSection;
 
@@ -314,7 +341,9 @@ function extractStaticSectionSetting(content, sections, setting) {
         cursor += 1;
         continue;
       }
-      if (assignment[1].trim() || !/^\s+\S/.test(next) || /^\s*\[/.test(next)) break;
+      const firstValue = assignment[1].trim();
+      const continues = !firstValue || (iniContinuation && !/^["'\[]/.test(firstValue));
+      if (!continues || !/^\s+\S/.test(next) || /^\s*\[/.test(next)) break;
       values.push(next.trim());
       cursor += 1;
     }
@@ -495,7 +524,9 @@ function detectTestCommand(paths, configText, frameworks, files, pytestDiscovery
   // runner; with pytest-django evidence as well, neither runner can be preferred (#369).
   const djangoTestRunners = hasDjangoTestProject ? detectDjangoTestRunners(files) : [];
   const nonPytestRunners = djangoTestRunners.filter((runner) => !/pytest/i.test(runner));
-  if (hasDjangoTestProject && pytestRunsDjango && nonPytestRunners.length > 0) {
+  // Django's runner only collects unittest-style tests, so without them pytest stays the
+  // only runnable command.
+  if (frameworks.includes("unittest") && hasDjangoTestProject && pytestRunsDjango && nonPytestRunners.length > 0) {
     return {
       command: undefined,
       blockers: [`Multiple runnable Python test commands detected from project markers: ${pytestCommand} (pytest-django), ${djangoCommand} (TEST_RUNNER = ${nonPytestRunners.join(", ")}).`]
@@ -517,14 +548,18 @@ function detectTestCommand(paths, configText, frameworks, files, pytestDiscovery
 // environments or an inherited ancestor configuration (#360).
 const PYTHON_DEPENDENCY_FILES = new Set(["pyproject.toml", "requirements.txt", "setup.cfg", "setup.py"]);
 
-// Top-level literal assignments in Django settings modules (`settings.py` or a module of a
-// `settings/` package); a computed TEST_RUNNER is not recognised.
+// Top-level literal assignments (optionally annotated) in the project's own Django settings
+// modules (`settings.py` or a module of a `settings/` package), outside test, fixture,
+// vendored and virtual-environment directories; a computed TEST_RUNNER is not recognised.
+const DJANGO_SETTINGS_EXCLUDED_SEGMENTS = new Set(["test", "tests", "testing", "fixtures", "vendor", "vendored", "third_party", "venv", "env", "site-packages", "node_modules", ".tox", ".nox"]);
+
 function detectDjangoTestRunners(files) {
   const runners = new Set();
   for (const file of files) {
     const filePath = normalizePath(file.path);
     if (!/(?:^|\/)settings\.py$|(?:^|\/)settings\/[^/]+\.py$/.test(filePath)) continue;
-    for (const match of file.content.matchAll(/^TEST_RUNNER\s*=\s*(["'])([A-Za-z_][\w.]*)\1\s*(?:#.*)?$/gm)) runners.add(match[2]);
+    if (filePath.split("/").slice(0, -1).some((segment) => DJANGO_SETTINGS_EXCLUDED_SEGMENTS.has(segment))) continue;
+    for (const match of file.content.matchAll(/^TEST_RUNNER\s*(?::\s*str\s*)?=\s*(["'])([A-Za-z_][\w.]*)\1\s*(?:#.*)?$/gm)) runners.add(match[2]);
   }
   return [...runners].sort();
 }

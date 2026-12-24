@@ -1068,6 +1068,22 @@ def test_property(value):
       ["--ds and its module as addopts list items", {
         "pyproject.toml": "[project]\nname = \"shop\"\ndependencies = [\"django\", \"pytest\"]\n\n[tool.pytest.ini_options]\naddopts = [\"--ds\", \"shop.settings\"]\n"
       }, "pytest"],
+      ["--ds on an indented ini addopts continuation line", {
+        "requirements.txt": "django\npytest\n",
+        "pytest.ini": "[pytest]\naddopts = -q\n    --ds=shop.settings\n"
+      }, "pytest"],
+      ["--ds next to a quoted ini addopts argument", {
+        "requirements.txt": "django\npytest\n",
+        "pytest.ini": "[pytest]\naddopts = -m \"not slow\" --ds=shop.settings\n"
+      }, "pytest"],
+      ["a quoted --ds module in ini addopts", {
+        "requirements.txt": "django\npytest\n",
+        "setup.cfg": "[tool:pytest]\naddopts = --ds=\"shop.settings\"\n"
+      }, "pytest"],
+      ["--ds look-alike options in addopts", {
+        "requirements.txt": "django\npytest\n",
+        "pytest.ini": "[pytest]\naddopts = --dsn=shop.settings --ds-foo=shop.settings --dc=Dev\n"
+      }, "python manage.py test"],
       ["a commented-out --ds in addopts", {
         "requirements.txt": "django\npytest\n",
         "pytest.ini": "[pytest]\naddopts = -q  # --ds=shop.settings\n"
@@ -1097,6 +1113,12 @@ def test_property(value):
         "requirements.txt": "django\npytest\npytest-django\n",
         "shop/conf.py": "TEST_RUNNER = \"shop.runner.CustomRunner\"\n"
       }, "pytest"],
+      ["pytest-django with TEST_RUNNER only in fixture, vendored and virtualenv settings", {
+        "requirements.txt": "django\npytest\npytest-django\n",
+        "tests/fixtures/proj/settings.py": "TEST_RUNNER = \"proj.runner.CustomRunner\"\n",
+        "vendor/lib/settings.py": "TEST_RUNNER = \"lib.runner.CustomRunner\"\n",
+        "venv/lib/python3.12/site-packages/pkg/settings.py": "TEST_RUNNER = \"pkg.runner.CustomRunner\"\n"
+      }, "pytest"],
       ["a custom TEST_RUNNER without pytest-django", {
         "requirements.txt": "django\npytest\n",
         "shop/settings.py": "TEST_RUNNER = \"shop.runner.CustomRunner\"\n"
@@ -1124,7 +1146,12 @@ def test_property(value):
         "uv.lock": "",
         "shop/settings/__init__.py": "",
         "shop/settings/base.py": "TEST_RUNNER = \"django.test.runner.DiscoverRunner\"\n"
-      }, "uv run pytest (pytest-django), uv run python manage.py test (TEST_RUNNER = django.test.runner.DiscoverRunner)"]
+      }, "uv run pytest (pytest-django), uv run python manage.py test (TEST_RUNNER = django.test.runner.DiscoverRunner)"],
+      ["an annotated TEST_RUNNER and --ds on an ini continuation line", {
+        "requirements.txt": "django\npytest\n",
+        "pytest.ini": "[pytest]\naddopts = -q\n    --ds=shop.settings\n",
+        "shop/settings.py": "TEST_RUNNER: str = \"shop.runner.CustomRunner\"\n"
+      }, "pytest (pytest-django), python manage.py test (TEST_RUNNER = shop.runner.CustomRunner)"]
     ]) {
       it(`withholds the command for ${label} (#369)`, (t) => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-django-runner-conflict-"));
@@ -1139,6 +1166,22 @@ def test_property(value):
         assert.deepEqual(classifyLegacyBlocker(blocker), { code: "competing-test-commands", scope: "command", severity: "medium" });
       });
     }
+
+    it("keeps pytest when a custom TEST_RUNNER has no unittest-style tests to run (#369)", (t) => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-django-pytest-only-"));
+      t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+      writeDjangoProject(root, {
+        "requirements.txt": "django\npytest\npytest-django\n",
+        "shop/settings.py": "TEST_RUNNER = \"shop.runner.CustomRunner\"\n",
+        "shop/test/test_pricing.py": "import pytest\nfrom shop.pricing import total\n\ndef test_total():\n    assert total([1]) == 1\n"
+      });
+
+      const audit = auditPythonRepo(root);
+
+      assert.deepEqual(audit.profile.testFrameworks, ["pytest"]);
+      assert.equal(audit.profile.testCommand, "pytest");
+      assert.ok(!audit.profile.blockers.some((blocker) => blocker.startsWith("Multiple runnable Python test commands")));
+    });
   });
 
   it("detects Flask route boundaries, nox sessions, and branch coverage configuration", () => {
