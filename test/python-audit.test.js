@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { auditPythonRepo } from "../src/adapters/python/audit.js";
+import { classifyLegacyBlocker } from "../src/core/audit-diagnostics.js";
 import { copyTrustFixture } from "./support/non-code-evidence.js";
 import { testSymlinkOwnership, assertUniqueProjectOwnership } from "./support/ownership-evidence.js";
 
@@ -1025,7 +1026,10 @@ def test_property(value):
         path.join(root, "shop", "test", "test_pricing.py"),
         "from django.test import SimpleTestCase\nfrom shop.pricing import total\n\nclass PricingTests(SimpleTestCase):\n    def test_total(self):\n        self.assertEqual(total([1]), 1)\n"
       );
-      for (const [name, content] of Object.entries(files)) fs.writeFileSync(path.join(root, name), content);
+      for (const [name, content] of Object.entries(files)) {
+        fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+        fs.writeFileSync(path.join(root, name), content);
+      }
     }
 
     for (const [label, files, expected] of [
@@ -1052,7 +1056,73 @@ def test_property(value):
         "pyproject.toml": "[tool.poetry]\nname = \"shop\"\n\n[tool.poetry.dependencies]\ndjango = \"*\"\npytest = \"*\"\n",
         "poetry.lock": "",
         "setup.cfg": "[tool:pytest]\nDJANGO_SETTINGS_MODULE = shop.settings\n"
-      }, "poetry run pytest"]
+      }, "poetry run pytest"],
+      // #369: pytest-django settings given through addopts.
+      ["--ds=<module> in pytest.ini addopts", {
+        "requirements.txt": "django\npytest\n",
+        "pytest.ini": "[pytest]\naddopts = -q --ds=shop.settings\n"
+      }, "pytest"],
+      ["--ds <module> in a [tool.pytest.ini_options] addopts string", {
+        "pyproject.toml": "[project]\nname = \"shop\"\ndependencies = [\"django\", \"pytest\"]\n\n[tool.pytest.ini_options]\naddopts = \"-q --ds shop.settings\"\n"
+      }, "pytest"],
+      ["--ds and its module as addopts list items", {
+        "pyproject.toml": "[project]\nname = \"shop\"\ndependencies = [\"django\", \"pytest\"]\n\n[tool.pytest.ini_options]\naddopts = [\"--ds\", \"shop.settings\"]\n"
+      }, "pytest"],
+      ["--ds on an indented ini addopts continuation line", {
+        "requirements.txt": "django\npytest\n",
+        "pytest.ini": "[pytest]\naddopts = -q\n    --ds=shop.settings\n"
+      }, "pytest"],
+      ["--ds next to a quoted ini addopts argument", {
+        "requirements.txt": "django\npytest\n",
+        "pytest.ini": "[pytest]\naddopts = -m \"not slow\" --ds=shop.settings\n"
+      }, "pytest"],
+      ["a quoted --ds module in ini addopts", {
+        "requirements.txt": "django\npytest\n",
+        "setup.cfg": "[tool:pytest]\naddopts = --ds=\"shop.settings\"\n"
+      }, "pytest"],
+      ["--ds look-alike options in addopts", {
+        "requirements.txt": "django\npytest\n",
+        "pytest.ini": "[pytest]\naddopts = --dsn=shop.settings --ds-foo=shop.settings --dc=Dev\n"
+      }, "python manage.py test"],
+      ["a commented-out --ds in addopts", {
+        "requirements.txt": "django\npytest\n",
+        "pytest.ini": "[pytest]\naddopts = -q  # --ds=shop.settings\n"
+      }, "python manage.py test"],
+      ["--ds without a module", {
+        "requirements.txt": "django\npytest\n",
+        "pytest.ini": "[pytest]\naddopts = -q --ds\n"
+      }, "python manage.py test"],
+      ["--ds in addopts outside the pytest section", {
+        "requirements.txt": "django\npytest\n",
+        "setup.cfg": "[tool:pytest]\naddopts = -q\n\n[flake8]\naddopts = --ds=shop.settings\n"
+      }, "python manage.py test"],
+      // #369: a TEST_RUNNER that agrees with pytest-django, or is not a literal in a settings module.
+      ["pytest-django with a pytest TEST_RUNNER", {
+        "requirements.txt": "django\npytest\npytest-django\n",
+        "shop/settings.py": "TEST_RUNNER = \"shop.runner.PytestTestRunner\"\n"
+      }, "pytest"],
+      ["pytest-django with a commented-out TEST_RUNNER", {
+        "requirements.txt": "django\npytest\npytest-django\n",
+        "shop/settings.py": "# TEST_RUNNER = \"shop.runner.CustomRunner\"\n"
+      }, "pytest"],
+      ["pytest-django with a computed TEST_RUNNER", {
+        "requirements.txt": "django\npytest\npytest-django\n",
+        "shop/settings.py": "import os\nTEST_RUNNER = os.environ.get(\"TEST_RUNNER\", \"shop.runner.CustomRunner\")\n"
+      }, "pytest"],
+      ["pytest-django with TEST_RUNNER outside a settings module", {
+        "requirements.txt": "django\npytest\npytest-django\n",
+        "shop/conf.py": "TEST_RUNNER = \"shop.runner.CustomRunner\"\n"
+      }, "pytest"],
+      ["pytest-django with TEST_RUNNER only in fixture, vendored and virtualenv settings", {
+        "requirements.txt": "django\npytest\npytest-django\n",
+        "tests/fixtures/proj/settings.py": "TEST_RUNNER = \"proj.runner.CustomRunner\"\n",
+        "vendor/lib/settings.py": "TEST_RUNNER = \"lib.runner.CustomRunner\"\n",
+        "venv/lib/python3.12/site-packages/pkg/settings.py": "TEST_RUNNER = \"pkg.runner.CustomRunner\"\n"
+      }, "pytest"],
+      ["a custom TEST_RUNNER without pytest-django", {
+        "requirements.txt": "django\npytest\n",
+        "shop/settings.py": "TEST_RUNNER = \"shop.runner.CustomRunner\"\n"
+      }, "python manage.py test"]
     ]) {
       it(`selects ${expected} for ${label}`, (t) => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-pytest-django-"));
@@ -1065,6 +1135,110 @@ def test_property(value):
         assert.equal(audit.profile.testCommand, expected);
       });
     }
+
+    for (const [label, files, runners] of [
+      ["a pytest-django dependency and a custom TEST_RUNNER in settings.py", {
+        "requirements.txt": "django\npytest\npytest-django\n",
+        "shop/settings.py": "TEST_RUNNER = 'shop.runner.CustomRunner'  # parallel runner\n"
+      }, "pytest (pytest-django), python manage.py test (TEST_RUNNER = shop.runner.CustomRunner)"],
+      ["--ds in addopts and Django's DiscoverRunner in a settings package", {
+        "pyproject.toml": "[project]\nname = \"shop\"\ndependencies = [\"django\", \"pytest\"]\n\n[tool.pytest.ini_options]\naddopts = \"--ds=shop.settings.base\"\n",
+        "uv.lock": "",
+        "shop/settings/__init__.py": "",
+        "shop/settings/base.py": "TEST_RUNNER = \"django.test.runner.DiscoverRunner\"\n"
+      }, "uv run pytest (pytest-django), uv run python manage.py test (TEST_RUNNER = django.test.runner.DiscoverRunner)"],
+      ["an annotated TEST_RUNNER and --ds on an ini continuation line", {
+        "requirements.txt": "django\npytest\n",
+        "pytest.ini": "[pytest]\naddopts = -q\n    --ds=shop.settings\n",
+        "shop/settings.py": "TEST_RUNNER: str = \"shop.runner.CustomRunner\"\n"
+      }, "pytest (pytest-django), python manage.py test (TEST_RUNNER = shop.runner.CustomRunner)"]
+    ]) {
+      it(`withholds the command for ${label} (#369)`, (t) => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-django-runner-conflict-"));
+        t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+        writeDjangoProject(root, files);
+
+        const audit = auditPythonRepo(root);
+
+        assert.equal(audit.profile.testCommand, undefined);
+        const blocker = `Multiple runnable Python test commands detected from project markers: ${runners}.`;
+        assert.ok(audit.profile.blockers.includes(blocker), JSON.stringify(audit.profile.blockers));
+        assert.deepEqual(classifyLegacyBlocker(blocker), { code: "competing-test-commands", scope: "command", severity: "medium" });
+      });
+    }
+
+    it("withholds the command when Django test cases come from a django.test submodule (#369)", (t) => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-django-testcases-"));
+      t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+      writeDjangoProject(root, {
+        "requirements.txt": "django\npytest\npytest-django\n",
+        "shop/settings.py": "TEST_RUNNER = \"shop.runner.CustomRunner\"\n",
+        "shop/test/test_pricing.py": "from django.test.testcases import TestCase\nfrom shop.pricing import total\n\nclass PricingTests(TestCase):\n    def test_total(self):\n        self.assertEqual(total([1]), 1)\n"
+      });
+
+      const audit = auditPythonRepo(root);
+
+      assert.ok(audit.profile.testFrameworks.includes("unittest"));
+      assert.equal(audit.profile.testCommand, undefined);
+    });
+
+    it("counts SeleniumTestCase from django.test.selenium as Django test cases (#369)", (t) => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-django-selenium-"));
+      t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+      writeDjangoProject(root, {
+        "requirements.txt": "django\npytest\npytest-django\n",
+        "shop/settings.py": "TEST_RUNNER = \"shop.runner.CustomRunner\"\n",
+        "shop/test/test_pricing.py": "from django.test.selenium import SeleniumTestCase\nfrom shop.pricing import total\n\nclass PricingTests(SeleniumTestCase):\n    def test_total(self):\n        self.assertEqual(total([1]), 1)\n"
+      });
+
+      const audit = auditPythonRepo(root);
+
+      assert.ok(audit.profile.testFrameworks.includes("unittest"));
+      assert.equal(audit.profile.testCommand, undefined);
+    });
+
+    it("does not treat django.test helper or look-alike modules as unittest evidence (#369)", (t) => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-django-test-lookalike-"));
+      t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+      writeDjangoProject(root, {
+        "requirements.txt": "django\npytest\npytest-django\n",
+        "shop/settings.py": "TEST_RUNNER = \"shop.runner.CustomRunner\"\n",
+        "shop/test/test_pricing.py": "from django.test_utils_extra import helper\nfrom django.test.utils import override_settings\nfrom shop.pricing import total\n\n@override_settings(DEBUG=True)\ndef test_total():\n    assert total([1]) == helper(1)\n"
+      });
+
+      const audit = auditPythonRepo(root);
+
+      assert.deepEqual(audit.profile.testFrameworks, ["pytest"]);
+      assert.equal(audit.profile.testCommand, "pytest");
+    });
+
+    it("does not read an equally indented sibling setting into addopts (#369)", (t) => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-addopts-sibling-"));
+      t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+      writeDjangoProject(root, {
+        "requirements.txt": "django\npytest\n",
+        "setup.cfg": "[tool:pytest]\n  addopts = -q\n  markers = settings: run with --ds=shop.settings\n",
+        "pytest.ini": "[pytest]\n  addopts =\n  markers = settings: run with --ds=shop.settings\n"
+      });
+
+      assert.equal(auditPythonRepo(root).profile.testCommand, "python manage.py test");
+    });
+
+    it("keeps pytest when a custom TEST_RUNNER has no unittest-style tests to run (#369)", (t) => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), "repo-test-architect-python-django-pytest-only-"));
+      t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+      writeDjangoProject(root, {
+        "requirements.txt": "django\npytest\npytest-django\n",
+        "shop/settings.py": "TEST_RUNNER = \"shop.runner.CustomRunner\"\n",
+        "shop/test/test_pricing.py": "import pytest\nfrom shop.pricing import total\n\ndef test_total():\n    assert total([1]) == 1\n"
+      });
+
+      const audit = auditPythonRepo(root);
+
+      assert.deepEqual(audit.profile.testFrameworks, ["pytest"]);
+      assert.equal(audit.profile.testCommand, "pytest");
+      assert.ok(!audit.profile.blockers.some((blocker) => blocker.startsWith("Multiple runnable Python test commands")));
+    });
   });
 
   it("detects Flask route boundaries, nox sessions, and branch coverage configuration", () => {

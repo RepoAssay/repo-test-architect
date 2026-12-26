@@ -264,11 +264,45 @@ function buildPytestDiscovery(root, absoluteConfigPath, content, sections, inher
     testPathsDeclared: rawTestPaths !== undefined,
     pythonFilesDeclared: rawPythonFiles !== undefined,
     hasDiscoveryRules: rawTestPaths !== undefined || rawPythonFiles !== undefined,
-    djangoSettingsDeclared: extractStaticSectionSetting(content, sections, "DJANGO_SETTINGS_MODULE") !== undefined,
+    djangoSettingsDeclared: extractStaticSectionSetting(content, sections, "DJANGO_SETTINGS_MODULE") !== undefined ||
+      addoptsDeclareDjangoSettings(extractStaticSectionSetting(content, sections, "addopts", { iniContinuation: true })),
     blockers: unboundedTestPaths
       ? ["Inherited pytest testpaths cannot be bounded to the audited project."]
       : []
   };
+}
+
+// pytest-django also takes the settings module as `--ds=<module>` or `--ds <module>` in
+// addopts (#369); a bare `--ds` with no module is not evidence.
+function addoptsDeclareDjangoSettings(rawAddopts) {
+  const tokens = tokenizeAddopts(rawAddopts);
+  return tokens.some((token, index) => /^--ds=[A-Za-z_][\w.]*$/.test(token) ||
+    (token === "--ds" && /^[A-Za-z_][\w.]*$/.test(tokens[index + 1] ?? "")));
+}
+
+// Shell-like split of an addopts value written as an ini string, a TOML string or a TOML
+// list: quotes group characters and are dropped, and a TOML string's content is split again.
+function tokenizeAddopts(rawAddopts) {
+  if (rawAddopts === undefined) return [];
+  const text = rawAddopts.split(/\r?\n/).map(stripConfigLineComment).join("\n");
+  const tokens = [];
+  let current = "";
+  let quote;
+  for (const character of text) {
+    if (quote) {
+      if (character === quote) quote = undefined;
+      else current += character;
+    } else if (character === "'" || character === "\"") {
+      quote = character;
+    } else if (/[\s\[\],]/.test(character)) {
+      if (current) tokens.push(current);
+      current = "";
+    } else {
+      current += character;
+    }
+  }
+  if (current) tokens.push(current);
+  return tokens.flatMap((token) => token.split(/\s+/)).filter(Boolean);
 }
 
 function isPathInside(parent, candidate) {
@@ -280,7 +314,9 @@ function hasStaticConfigSection(content, section) {
   return new RegExp(`^\\s*\\[${escapeRegex(section)}\\]\\s*(?:[#;].*)?$`, "m").test(content);
 }
 
-function extractStaticSectionSetting(content, sections, setting) {
+// With iniContinuation, indented lines after a non-empty ini value continue it, as in
+// pytest's ini files; TOML values (quoted strings and lists) are unaffected.
+function extractStaticSectionSetting(content, sections, setting, { iniContinuation = false } = {}) {
   const lines = content.split(/\r?\n/);
   let activeSection;
 
@@ -305,7 +341,11 @@ function extractStaticSectionSetting(content, sections, setting) {
         cursor += 1;
         continue;
       }
-      if (assignment[1].trim() || !/^\s+\S/.test(next) || /^\s*\[/.test(next)) break;
+      const firstValue = assignment[1].trim();
+      const continues = iniContinuation
+        ? !/^["'\[]/.test(firstValue) && indentWidth(next) > indentWidth(lines[index])
+        : !firstValue;
+      if (!continues || !/^\s+\S/.test(next) || /^\s*\[/.test(next)) break;
       values.push(next.trim());
       cursor += 1;
     }
@@ -313,6 +353,10 @@ function extractStaticSectionSetting(content, sections, setting) {
   }
 
   return undefined;
+}
+
+function indentWidth(line) {
+  return line.match(/^\s*/)[0].length;
 }
 
 function configBracketDepth(value) {
@@ -457,7 +501,7 @@ function detectTestFrameworks(paths, configText, files, pytestDiscovery) {
   const testText = files.filter((file) => isPythonTestSupportFile(file.path, pytestDiscovery)).map((file) => file.content).join("\n");
   const signalText = `${configText}\n${testText}`;
   if (/\bpytest\b/i.test(configText) || /(?:^|\n)\s*(?:import\s+pytest\b|from\s+pytest\s+import\b)|@pytest\./m.test(testText)) frameworks.add("pytest");
-  if (/\bunittest\b|\bfrom\s+django\.test\s+import\b/i.test(signalText) || paths.some((item) => isTestFile(item, pytestDiscovery) && /_test\.py$/.test(item) && !pytestDiscovery.colocatedTestPaths?.has(normalizePath(item)))) frameworks.add("unittest");
+  if (/\bunittest\b|\bfrom\s+django\.test(?:\.testcases|\.selenium)?\s+import\b/i.test(signalText) || paths.some((item) => isTestFile(item, pytestDiscovery) && /_test\.py$/.test(item) && !pytestDiscovery.colocatedTestPaths?.has(normalizePath(item)))) frameworks.add("unittest");
   if (/\bpytest[-_]asyncio\b|@pytest\.mark\.asyncio\b/i.test(signalText)) frameworks.add("pytest-asyncio");
   if (/\bpytest[-_]anyio\b|@pytest\.mark\.anyio\b|\bfrom\s+anyio\s+import\b/i.test(signalText)) frameworks.add("anyio");
   if (/\bhypothesis\b|\bfrom\s+hypothesis\s+import\b|@given\s*\(/i.test(signalText)) frameworks.add("hypothesis");
@@ -480,17 +524,22 @@ function detectTestCommand(paths, configText, frameworks, files, pytestDiscovery
   // conftest.py files; Django's own runner would skip the latter (#360).
   const pytestRunsDjango = frameworks.includes("pytest") &&
     (pytestDiscovery.djangoSettingsDeclared || declaresPytestDjangoDependency(files));
-  if (frameworks.includes("unittest") && hasDjangoTestProject && !pytestRunsDjango) {
-    if (tool === "uv") return { command: "uv run python manage.py test", blockers: [] };
-    if (tool === "poetry") return { command: "poetry run python manage.py test", blockers: [] };
-    return { command: "python manage.py test", blockers: [] };
+  const djangoCommand = tool === "uv" ? "uv run python manage.py test" : tool === "poetry" ? "poetry run python manage.py test" : "python manage.py test";
+  const pytestCommand = tool === "uv" ? "uv run pytest" : tool === "poetry" ? "poetry run pytest" : tool === "hatch" ? "hatch test" : "pytest";
+  // A literal TEST_RUNNER that does not go through pytest is explicit evidence for Django's
+  // runner; with pytest-django evidence as well, neither runner can be preferred (#369).
+  const djangoTestRunners = hasDjangoTestProject ? detectDjangoTestRunners(files) : [];
+  const nonPytestRunners = djangoTestRunners.filter((runner) => !/pytest/i.test(runner));
+  // Django's runner only collects unittest-style tests, so without them pytest stays the
+  // only runnable command.
+  if (frameworks.includes("unittest") && hasDjangoTestProject && pytestRunsDjango && nonPytestRunners.length > 0) {
+    return {
+      command: undefined,
+      blockers: [`Multiple runnable Python test commands detected from project markers: ${pytestCommand} (pytest-django), ${djangoCommand} (TEST_RUNNER = ${nonPytestRunners.join(", ")}).`]
+    };
   }
-  if (frameworks.includes("pytest")) {
-    if (tool === "uv") return { command: "uv run pytest", blockers: [] };
-    if (tool === "poetry") return { command: "poetry run pytest", blockers: [] };
-    if (tool === "hatch") return { command: "hatch test", blockers: [] };
-    return { command: "pytest", blockers: [] };
-  }
+  if (frameworks.includes("unittest") && hasDjangoTestProject && !pytestRunsDjango) return { command: djangoCommand, blockers: [] };
+  if (frameworks.includes("pytest")) return { command: pytestCommand, blockers: [] };
   if (frameworks.includes("unittest")) {
     if (tool === "hatch") return { command: "hatch test", blockers: [] };
     const discovery = detectUnittestDiscovery(paths);
@@ -504,6 +553,22 @@ function detectTestCommand(paths, configText, frameworks, files, pytestDiscovery
 // Only the project's own dependency declarations count, not comments, nox sessions, tox
 // environments or an inherited ancestor configuration (#360).
 const PYTHON_DEPENDENCY_FILES = new Set(["pyproject.toml", "requirements.txt", "setup.cfg", "setup.py"]);
+
+// Top-level literal assignments (optionally annotated) in the project's own Django settings
+// modules (`settings.py` or a module of a `settings/` package), outside test, fixture,
+// vendored and virtual-environment directories; a computed TEST_RUNNER is not recognised.
+const DJANGO_SETTINGS_EXCLUDED_SEGMENTS = new Set(["test", "tests", "testing", "fixtures", "vendor", "vendored", "third_party", "venv", "env", "site-packages", "node_modules", ".tox", ".nox"]);
+
+function detectDjangoTestRunners(files) {
+  const runners = new Set();
+  for (const file of files) {
+    const filePath = normalizePath(file.path);
+    if (!/(?:^|\/)settings\.py$|(?:^|\/)settings\/[^/]+\.py$/.test(filePath)) continue;
+    if (filePath.split("/").slice(0, -1).some((segment) => DJANGO_SETTINGS_EXCLUDED_SEGMENTS.has(segment))) continue;
+    for (const match of file.content.matchAll(/^TEST_RUNNER\s*(?::\s*str\s*)?=\s*(["'])([A-Za-z_][\w.]*)\1\s*(?:#.*)?$/gm)) runners.add(match[2]);
+  }
+  return [...runners].sort();
+}
 
 function declaresPytestDjangoDependency(files) {
   return files.some((file) => PYTHON_DEPENDENCY_FILES.has(normalizePath(file.path)) &&
